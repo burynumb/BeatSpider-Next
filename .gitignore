@@ -1,0 +1,20 @@
+# Generated Windows distribution and original compatibility tool files
+/程序/
+/启动新版.exe
+
+# Personal content and settings
+/歌曲/
+/用户数据/
+/开发数据/
+/文档/原版参考/
+
+# Local development and release output
+/发布/
+node_modules/
+build/
+test-output/
+.env
+.env.*
+*.log
+*.part
+*.zip

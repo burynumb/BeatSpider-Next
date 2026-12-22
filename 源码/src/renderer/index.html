@@ -1,0 +1,972 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.beatsaver.com https://cdn.scoresaber.com; media-src https://*.beatsaver.com; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>BeatSpider 新版 · 歌曲助手</title>
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/layout.css" />
+    <link rel="stylesheet" href="styles/pages.css" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon"><i></i><i></i><i></i></div>
+        <div>BeatSpider<span>你的 Beat Saber 歌曲助手</span></div>
+      </div>
+      <div class="nav-label">我的音乐空间</div>
+      <nav id="navigation" aria-label="主导航">
+        <button class="nav-item active" data-page="discover">
+          <span data-icon="compass"></span>发现歌曲
+        </button>
+        <button class="nav-item" data-page="library">
+          <span data-icon="library"></span>本地曲库<b id="libraryBadge">0</b>
+        </button>
+        <button class="nav-item" data-page="downloads">
+          <span data-icon="download"></span>下载任务<b
+            id="queueBadge"
+            class="hidden"
+            >0</b
+          >
+        </button>
+        <button class="nav-item" data-page="playlist">
+          <span data-icon="list"></span>我的歌单
+        </button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-tip">
+          <span data-icon="sparkles"></span
+          ><strong>第一次用，也能轻松上手</strong>
+          <p>从“发现歌曲”开始，跟着三步提示，把喜欢的歌放进曲库。</p>
+          <button data-page="help">查看新手指南 <span>↗</span></button>
+        </div>
+        <button class="nav-item" data-page="settings">
+          <span data-icon="settings"></span>设置与工具
+        </button>
+        <div class="sidebar-version">
+          <span class="dot"></span> NEXT · 4.0.0 <span>本地运行</span>
+        </div>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <span class="muted">工作台</span><span class="slash">/</span
+          ><strong id="pageTitle">发现歌曲</strong>
+        </div>
+        <div class="top-actions">
+          <span class="privacy-note"
+            ><span class="dot"></span>文件保存在你的电脑</span
+          ><button class="button small ghost" data-page="help">
+            <span data-icon="help"></span>使用指南
+          </button>
+        </div>
+      </header>
+      <main id="mainContent">
+        <section class="page" id="page-discover" data-current-step="1">
+          <div class="hero">
+            <div>
+              <div class="eyebrow">少一点设置，多一点音乐</div>
+              <h1>下一首喜欢的歌，从这里开始。</h1>
+              <p>选个来源，调好难度，预览后再下载。跟着三步走就好。</p>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span
+              ><span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+          <div class="stepper" aria-label="找歌步骤">
+            <button class="step active" data-step="1" aria-current="step">
+              <b>1</b
+              ><span
+                ><strong>选择歌曲来源</strong
+                ><small>告诉我们，你想找什么</small></span
+              ><em>→</em>
+            </button>
+            <button class="step" data-step="2">
+              <b>2</b
+              ><span
+                ><strong>按喜好筛选</strong
+                ><small>难度、时长，都由你决定</small></span
+              ><em>→</em>
+            </button>
+            <button class="step" data-step="3">
+              <b>3</b
+              ><span
+                ><strong>预览并下载</strong
+                ><small>挑喜欢的，保存到电脑</small></span
+              >
+            </button>
+          </div>
+          <div
+            id="importNotice"
+            class="notice warning hidden"
+            role="status"
+          ></div>
+          <div class="wizard-panel" id="step-1">
+            <div class="section-heading">
+              <div>
+                <h2>想从哪里找歌？</h2>
+                <p>第一次使用，推荐直接搜索在线歌曲。</p>
+              </div>
+              <button id="importConfig" class="button ghost small">
+                <span data-icon="import"></span>导入旧版配置
+              </button>
+            </div>
+            <div class="source-grid" id="sourceGrid">
+              <button class="source-card selected" data-source="online">
+                <span class="source-symbol" data-icon="search"></span
+                ><span
+                  ><strong>在线找歌 <em>推荐</em></strong
+                  ><small>按歌名、歌手或关键词搜索</small></span
+                ><i class="radio-dot"></i>
+              </button>
+              <button class="source-card" data-source="playlist">
+                <span class="source-symbol blue" data-icon="list"></span
+                ><span
+                  ><strong>导入已有歌单</strong
+                  ><small>读取 .bplist，批量找齐歌曲</small></span
+                ><i class="radio-dot"></i>
+              </button>
+              <button class="source-card" data-source="mapper">
+                <span class="source-symbol purple" data-icon="user"></span
+                ><span
+                  ><strong>关注的谱师</strong
+                  ><small>集中下载某位谱师的作品</small></span
+                ><i class="radio-dot"></i>
+              </button>
+              <button class="source-card" data-source="manual">
+                <span class="source-symbol amber" data-icon="link"></span
+                ><span
+                  ><strong>歌曲 ID / 链接</strong
+                  ><small>已经知道想要哪首？直接粘贴</small></span
+                ><i class="radio-dot"></i>
+              </button>
+            </div>
+            <details class="more-sources">
+              <summary>
+                更多来源：本地 / 在线数据缓存、ScoreSaber、BeastSaber
+              </summary>
+              <div class="source-grid extra-sources">
+                <button class="source-card" data-source="cache">
+                  <span class="source-symbol" data-icon="database"></span
+                  ><span
+                    ><strong>数据缓存</strong
+                    ><small>离线筛选，或导入在线缓存</small></span
+                  ><i class="radio-dot"></i></button
+                ><button class="source-card" data-source="scoresaber">
+                  <span class="source-symbol amber" data-icon="star"></span
+                  ><span
+                    ><strong>ScoreSaber</strong
+                    ><small>按排位星级发现谱面</small></span
+                  ><i class="radio-dot"></i></button
+                ><button class="source-card" data-source="beastsaber">
+                  <span class="source-symbol purple" data-icon="globe"></span
+                  ><span
+                    ><strong>BeastSaber</strong
+                    ><small>读取歌曲页面或歌单链接</small></span
+                  ><i class="radio-dot"></i>
+                </button>
+              </div>
+            </details>
+            <div class="source-input-block">
+              <label id="sourceLabel" for="sourceInput">你想听什么？</label>
+              <div class="input-with-button">
+                <span class="input-icon" data-icon="search"></span
+                ><input
+                  id="sourceInput"
+                  placeholder="输入歌名、歌手或关键词，例如：周杰伦"
+                  autocomplete="off"
+                /><button class="button secondary hidden" id="browseSource">
+                  选择文件
+                </button>
+              </div>
+              <p id="sourceHint" class="field-hint">
+                也可以留空，浏览 BeatSaver 上的高评分歌曲。
+              </p>
+              <div class="quick-chips" id="quickChips">
+                <span>试试：</span><button data-query="anime">动漫歌曲</button
+                ><button data-query="j-pop">日系流行</button
+                ><button data-query="k-pop">K-POP</button
+                ><button data-query="">全站高评分</button>
+              </div>
+            </div>
+            <div class="inline-tip">
+              <span data-icon="info"></span>
+              <p>
+                <strong>“歌曲”和“谱面”有什么区别？</strong>
+                一首歌可以有多个游玩难度。新版会帮你找出至少有一个难度符合条件的歌曲。
+              </p>
+            </div>
+            <div class="panel-footer">
+              <span class="muted"
+                ><span data-icon="shield"></span>先看结果，再决定下载</span
+              ><button class="button primary" id="toFilters">
+                下一步：设置筛选 <span data-icon="arrow"></span>
+              </button>
+            </div>
+          </div>
+          <div class="wizard-panel hidden" id="step-2">
+            <div class="section-heading">
+              <div>
+                <h2>找到适合你的节奏</h2>
+                <p>选一个难度方案就能开始，其他条件都可以留空。</p>
+              </div>
+              <button class="button ghost small" id="resetFilters">
+                恢复为不限条件
+              </button>
+            </div>
+            <div class="preset-grid">
+              <button
+                class="preset-card selected"
+                data-preset="beginner"
+                aria-pressed="true"
+              >
+                <span>🌱</span><strong>新手友好</strong
+                ><small>1–4 块/秒 · 慢慢找到手感</small></button
+              ><button
+                class="preset-card"
+                data-preset="balanced"
+                aria-pressed="false"
+              >
+                <span>🎧</span><strong>轻松进阶</strong
+                ><small>3–6 块/秒 · 适度挑战</small></button
+              ><button
+                class="preset-card"
+                data-preset="challenge"
+                aria-pressed="false"
+              >
+                <span>⚡</span><strong>挑战高手</strong
+                ><small>6–10 块/秒 · 加快节奏</small></button
+              ><button
+                class="preset-card"
+                data-preset="all"
+                aria-pressed="false"
+              >
+                <span>∞</span><strong>自由探索</strong
+                ><small>不限制难度 · 自己挑选</small>
+              </button>
+            </div>
+            <p class="preset-help">
+              前三个方案还会选择人工制作、评分至少 80%、时长 1–4
+              分钟的歌曲。切换方案会替换当前筛选条件；你可以继续手动调整。
+            </p>
+            <div class="filter-grid" id="commonRanges"></div>
+            <div class="filter-select-row">
+              <label
+                >排位类型<select id="rankedFilter">
+                  <option value="any">全部歌曲</option>
+                  <option value="yes">仅 ScoreSaber 排位曲</option>
+                  <option value="no">仅非排位曲</option>
+                </select></label
+              ><label
+                >自动生成谱面<select id="autoFilter">
+                  <option value="any">全部谱面</option>
+                  <option value="no">仅人工制作</option>
+                  <option value="yes">仅自动生成</option>
+                </select></label
+              ><label
+                >结果排序<select id="sortOrder">
+                  <option value="Rating">评分优先</option>
+                  <option value="Latest">最新上传</option>
+                  <option value="Relevance">相关度优先</option>
+                  <option value="Curated">精选歌曲</option>
+                  <option value="Random">随机发现</option>
+                  <option value="Duration">按歌曲时长</option>
+                </select></label
+              >
+            </div>
+            <details class="advanced" id="advancedFilters">
+              <summary>
+                <span data-icon="sliders"></span
+                ><span
+                  >高级筛选<small
+                    >玩法、组件、标签、谱面统计、封面识别等</small
+                  ></span
+                ><b>展开</b>
+              </summary>
+              <div class="advanced-body">
+                <div class="notice subtle">
+                  一首歌的同一个难度必须同时满足所有谱面条件。来源没有提供的指标会视为未知，不会当成
+                  0。
+                </div>
+                <h3>玩法与难度</h3>
+                <p class="field-hint">
+                  不勾选表示不限；勾选多个时，符合其中任意一个即可。
+                </p>
+                <div class="checkbox-grid" id="modeChoices"></div>
+                <div class="checkbox-grid" id="difficultyChoices"></div>
+                <h3>组件要求 <small>原版 ME / NE 等组件筛选</small></h3>
+                <div class="filter-select-row" id="modChoices"></div>
+                <h3>更多数值条件 <small>留空表示不限，时间单位为秒</small></h3>
+                <div
+                  class="filter-grid advanced-ranges"
+                  id="advancedRanges"
+                ></div>
+                <h3>文字与标签</h3>
+                <div class="form-two">
+                  <label
+                    >进一步搜索文字<textarea
+                      id="filterText"
+                      rows="3"
+                      placeholder="只保留包含这些文字的歌曲；高级方式可每行填写一组"
+                    ></textarea></label
+                  ><label
+                    >搜索方式<select id="textMode">
+                      <option value="simple">普通文字</option>
+                      <option value="advanced">
+                        高级：关键词|排除词，每行一组
+                      </option>
+                      <option value="regex">正则表达式</option>
+                    </select></label
+                  >
+                </div>
+                <div class="checkbox-grid" id="textFieldChoices"></div>
+                <div class="form-two">
+                  <label
+                    >包含歌曲标签
+                    <div class="inline-input">
+                      <input
+                        id="includeTags"
+                        placeholder="anime,j-pop"
+                      /><select id="tagIncludeMode">
+                        <option value="or">任意一个</option>
+                        <option value="and">全部包含</option>
+                      </select>
+                    </div></label
+                  ><label
+                    >排除歌曲标签
+                    <div class="inline-input">
+                      <input
+                        id="excludeTags"
+                        placeholder="challenge,tech"
+                      /><select id="tagExcludeMode">
+                        <option value="or">任意一个</option>
+                        <option value="and">同时包含</option>
+                      </select>
+                    </div></label
+                  ><label
+                    >上传者 ID<input
+                      id="uploaderId"
+                      placeholder="留空表示不限" /></label
+                  ><label
+                    >上传者名称<input
+                      id="uploaderName"
+                      placeholder="留空表示不限" /></label
+                  ><label
+                    >是否覆盖全部五种难度<select id="fullSpread">
+                      <option value="any">不限</option>
+                      <option value="yes">包含全部难度</option>
+                      <option value="no">不包含全部难度</option>
+                    </select></label
+                  ><label class="check-label"
+                    ><input
+                      type="checkbox"
+                      id="chineseFilter"
+                    />歌名包含中日韩汉字</label
+                  >
+                </div>
+                <details class="cover-options">
+                  <summary>通过封面标签筛选（Google Cloud Vision）</summary>
+                  <label class="check-label"
+                    ><input
+                      type="checkbox"
+                      id="coverEnabled"
+                    />启用封面标签识别</label
+                  >
+                  <p class="field-hint">
+                    识别远程歌曲封面，需要你自己的 Google Cloud Vision API Key
+                    或访问令牌。凭据只在本次运行中使用；识别可能产生服务费用。
+                  </p>
+                  <label
+                    >Vision 凭据<input
+                      type="password"
+                      id="visionToken"
+                      autocomplete="off"
+                      placeholder="API Key 或 Access Token，不会写入配置文件"
+                  /></label>
+                  <div class="form-two">
+                    <label
+                      >包含封面标签<input
+                        id="coverInclude"
+                        placeholder="例如 Anime" /></label
+                    ><label
+                      >排除封面标签<input
+                        id="coverExclude"
+                        placeholder="例如 Animated Cartoon" /></label
+                    ><label
+                      >包含标签匹配<select id="coverIncludeMode">
+                        <option value="or">任意一个</option>
+                        <option value="and">全部包含</option>
+                      </select></label
+                    ><label
+                      >排除标签匹配<select id="coverExcludeMode">
+                        <option value="or">任意一个</option>
+                        <option value="and">全部包含</option>
+                      </select></label
+                    ><label
+                      >包含标签最低置信度（%）<input
+                        type="number"
+                        id="coverConfidence"
+                        min="0"
+                        max="100"
+                        value="50" /></label
+                    ><label
+                      >排除标签最低置信度（%）<input
+                        type="number"
+                        id="coverExcludeConfidence"
+                        min="0"
+                        max="100"
+                        value="50"
+                    /></label>
+                  </div>
+                  <button class="button secondary small" id="acgCover">
+                    填入 ACG 标签方案
+                  </button>
+                </details>
+              </div>
+            </details>
+            <div class="filter-select-row search-limits">
+              <label
+                >最多显示歌曲数<input
+                  type="number"
+                  id="maxResults"
+                  min="1"
+                  max="10000"
+                  value="40" /></label
+              ><label
+                >最多检索页数<input
+                  type="number"
+                  id="maxPages"
+                  min="1"
+                  max="500"
+                  value="10" /></label
+              ><label
+                >起始页（从 1 开始）<input
+                  type="number"
+                  id="startPage"
+                  min="1"
+                  max="1000000"
+                  value="1"
+              /></label>
+            </div>
+            <div
+              id="filterError"
+              class="notice error hidden"
+              role="alert"
+            ></div>
+            <div class="panel-footer">
+              <button class="button secondary" data-step="1">上一步</button>
+              <div class="button-group">
+                <button class="button ghost" id="saveConfig">
+                  保存筛选方案</button
+                ><button class="button primary" id="findSongs">
+                  <span data-icon="search"></span>查找符合条件的歌曲
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="step-3" class="hidden">
+            <div class="results-toolbar">
+              <div>
+                <h2 id="resultsTitle">准备好发现新音乐了吗？</h2>
+                <p id="resultsHint">点击“开始查找”，不会自动下载任何歌曲。</p>
+              </div>
+              <div class="button-group">
+                <button class="button secondary" data-step="2">
+                  <span data-icon="sliders"></span>调整条件</button
+                ><button class="button primary" id="searchAgain">
+                  <span data-icon="search"></span>开始查找</button
+                ><button class="button danger hidden" id="cancelSearch">
+                  停止搜索
+                </button>
+              </div>
+            </div>
+            <div
+              id="searchProgress"
+              class="notice loading hidden"
+              role="status"
+            >
+              <i class="spinner"></i><span>正在查找歌曲…</span>
+            </div>
+            <div
+              id="searchNotice"
+              class="notice warning hidden"
+              role="status"
+            ></div>
+            <div class="results-layout">
+              <div class="results-main">
+                <div class="table-card">
+                  <div class="table-actions">
+                    <label class="check-label"
+                      ><input
+                        type="checkbox"
+                        id="selectAllResults"
+                      />全选结果</label
+                    ><span id="resultSelection" class="muted">已选 0 首</span
+                    ><button
+                      class="text-button push-right"
+                      id="addResultsToPlaylist"
+                    >
+                      加入我的歌单 <span>↗</span>
+                    </button>
+                  </div>
+                  <div id="resultsTable"></div>
+                </div>
+                <div class="inline-tip">
+                  <span data-icon="info"></span>
+                  <p>
+                    方块密度越低，通常越容易上手。下载前可以试听；是否支持某个难度，以游戏内显示为准。
+                  </p>
+                </div>
+              </div>
+              <aside class="download-card">
+                <div class="eyebrow">准备保存</div>
+                <h2>
+                  <span id="downloadSelectedCount">0</span>
+                  <small>首歌曲</small>
+                </h2>
+                <hr />
+                <label>保存到哪里？</label
+                ><button id="chooseOutput" class="folder-picker">
+                  <span data-icon="folder"></span><span id="outputPath"></span
+                  ><span data-icon="chevron"></span></button
+                ><label class="check-label"
+                  ><input
+                    type="checkbox"
+                    id="extractAfterDownload"
+                  />下载后解压为独立歌曲文件夹</label
+                >
+                <p class="field-hint" id="extractionHint">
+                  PC 玩家可勾选解压；Quest 玩家按所用工具的教程导入 ZIP。
+                </p>
+                <button
+                  class="button primary full"
+                  id="downloadSelected"
+                  disabled
+                >
+                  <span data-icon="download"></span>下载已选歌曲</button
+                ><button
+                  class="button secondary full"
+                  id="exportResults"
+                  disabled
+                >
+                  <span data-icon="list"></span>只导出歌单 .bplist
+                </button>
+                <p class="download-note">
+                  <span data-icon="check"></span>已有文件会自动跳过<br /><span
+                    data-icon="check"
+                  ></span
+                  >本地有的歌曲优先复制
+                </p>
+                <button class="text-button" data-page="help">
+                  下载之后怎么放进游戏？ ↗
+                </button>
+              </aside>
+            </div>
+          </div>
+        </section>
+        <section class="page hidden" id="page-library">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">你的歌曲，都在这里</div>
+              <h1>本地曲库</h1>
+              <p>读取 ZIP 歌曲包和解压后的歌曲文件夹。扫描不会移动原文件。</p>
+            </div>
+            <div class="button-group">
+              <button class="button secondary" id="chooseLibrary">
+                <span data-icon="folder"></span>选择歌曲目录</button
+              ><button class="button primary" id="refreshLibrary">
+                <span data-icon="refresh"></span>重新扫描
+              </button>
+            </div>
+          </div>
+          <div class="notice subtle">
+            <span data-icon="folder"></span
+            ><span id="libraryPath">正在读取目录…</span>
+          </div>
+          <div class="library-stats">
+            <div class="stat-card">
+              <span>曲库歌曲</span
+              ><strong id="libraryCount">0<small>首</small></strong>
+            </div>
+            <div class="stat-card">
+              <span>本地可用</span
+              ><strong>离线使用<small>无需联网</small></strong>
+            </div>
+            <div class="stat-card">
+              <span>导入方式</span
+              ><strong>ZIP / 文件夹<small>自动识别</small></strong>
+            </div>
+          </div>
+          <div class="table-card">
+            <div class="table-actions">
+              <label class="check-label"
+                ><input
+                  type="checkbox"
+                  id="selectAllLibrary"
+                />全选当前筛选</label
+              ><input
+                id="librarySearch"
+                class="compact-search"
+                placeholder="搜索本地歌名、歌手或谱师"
+                aria-label="搜索本地歌曲"
+              /><span id="librarySelection" class="muted">已选 0 首</span
+              ><button
+                class="button secondary small push-right"
+                id="unpackLibrary"
+              >
+                批量解压</button
+              ><button class="button secondary small" id="exportLibrary">
+                导出歌单</button
+              ><button class="button primary small" id="addLibraryPlaylist">
+                加入我的歌单
+              </button>
+            </div>
+            <div id="libraryTable"></div>
+          </div>
+          <p id="libraryErrors" class="field-hint"></p>
+        </section>
+        <section class="page hidden" id="page-downloads">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">每一首，都有进度</div>
+              <h1>下载任务</h1>
+              <p>
+                点击“重试失败项”可重新尝试所有失败任务。退出后，未完成的任务会保留。
+              </p>
+            </div>
+            <button class="button secondary" id="openDownloads">
+              <span data-icon="folder"></span>打开下载文件夹
+            </button>
+          </div>
+          <div class="download-overview" id="downloadOverview"></div>
+          <div class="table-card">
+            <div class="table-actions">
+              <strong id="queueTitle">下载队列</strong
+              ><span class="muted" id="queueState"></span>
+              <div class="button-group push-right">
+                <button class="button secondary small" id="pauseQueue">
+                  暂停队列</button
+                ><button class="button primary small" id="resumeQueue">
+                  继续下载</button
+                ><button class="button secondary small" id="retryQueue">
+                  重试失败项</button
+                ><button class="button ghost small" id="clearQueue">
+                  清理已完成记录
+                </button>
+              </div>
+            </div>
+            <div id="queueTable"></div>
+          </div>
+          <p class="field-hint">
+            暂停后，正在下载的文件会先完成；尚未启动的文件等待继续。清理记录不会删除歌曲文件。
+          </p>
+          <details class="log-panel">
+            <summary>查看运行日志与错误详情</summary>
+            <div id="logList"></div>
+          </details>
+        </section>
+        <section class="page hidden" id="page-playlist">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">把喜欢的歌，收在一起</div>
+              <h1>我的歌单</h1>
+              <p>从搜索结果或本地曲库添加歌曲，再调整顺序、导出 .bplist。</p>
+            </div>
+            <button class="button secondary" id="importPlaylist">
+              <span data-icon="import"></span>合并已有歌单
+            </button>
+          </div>
+          <div
+            id="playlistNotice"
+            class="notice warning hidden"
+            role="status"
+          ></div>
+          <div class="playlist-layout">
+            <div class="card playlist-details">
+              <div class="playlist-cover"><span data-icon="music"></span></div>
+              <label
+                >歌单名称<input
+                  id="playlistTitle"
+                  value="我的第一份歌单"
+                  placeholder="给歌单起个名字" /></label
+              ><label
+                >创建者<input
+                  id="playlistAuthor"
+                  value=""
+                  placeholder="你的昵称（可选）" /></label
+              ><label
+                >歌单简介<textarea
+                  id="playlistDescription"
+                  rows="3"
+                  placeholder="记录这份歌单的心情…"
+                ></textarea></label
+              ><button class="button primary full" id="savePlaylist">
+                <span data-icon="list"></span>保存为 .bplist 歌单
+              </button>
+              <p class="field-hint">
+                歌单保存歌曲索引，不包含音频文件。把它导入新版后，可以下载其中的歌曲。
+              </p>
+            </div>
+            <div class="table-card">
+              <div class="table-actions">
+                <strong id="playlistCount">0 首歌曲</strong
+                ><button class="text-button push-right" data-page="discover">
+                  继续找歌 ↗
+                </button>
+              </div>
+              <div id="playlistTable"></div>
+            </div>
+          </div>
+        </section>
+        <section class="page hidden" id="page-settings">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">按你的习惯设置</div>
+              <h1>设置与工具</h1>
+              <p>点击“保存设置”后生效，保存在新版的“用户数据”文件夹中。</p>
+            </div>
+          </div>
+          <div class="settings-grid">
+            <div class="card">
+              <h2>文件与下载</h2>
+              <label
+                >歌曲下载位置
+                <div class="path-control">
+                  <input id="settingOutput" readonly /><button
+                    class="button secondary small"
+                    data-pick-setting="output"
+                  >
+                    选择文件夹
+                  </button>
+                </div></label
+              ><label
+                >本地歌曲目录
+                <div class="path-control">
+                  <input id="settingLibrary" readonly /><button
+                    class="button secondary small"
+                    data-pick-setting="library"
+                  >
+                    选择文件夹
+                  </button>
+                </div></label
+              ><label
+                >跳过此目录中已有的歌曲（可选）
+                <div class="path-control">
+                  <input
+                    id="settingSkip"
+                    readonly
+                    placeholder="未设置"
+                  /><button
+                    class="button secondary small"
+                    data-pick-setting="skip"
+                  >
+                    选择</button
+                  ><button class="button ghost small" id="clearSkip">
+                    清空
+                  </button>
+                </div></label
+              >
+              <div class="form-two">
+                <label
+                  >同时下载数量<select id="concurrency">
+                    <option value="1">1 首 · 节省带宽</option>
+                    <option value="3">3 首 · 推荐</option>
+                    <option value="5">5 首</option>
+                    <option value="8">8 首</option>
+                  </select></label
+                ><label
+                  >下载完成后<select id="settingExtract">
+                    <option value="false">保留 ZIP</option>
+                    <option value="true">保留 ZIP 并解压</option>
+                  </select></label
+                >
+              </div>
+              <label
+                >歌曲文件命名<input
+                  id="namingTemplate"
+                  placeholder="[bsr] ([歌名] - [谱师])"
+              /></label>
+              <p class="field-hint">
+                可用占位符：[bsr]、[歌名]、[谱师]、[作者]。已有同名歌曲包会跳过，原文件会保留。
+              </p>
+              <button class="button primary" id="saveSettings">保存设置</button>
+            </div>
+            <div class="settings-side">
+              <div class="card">
+                <h2>歌曲数据缓存</h2>
+                <p class="muted">
+                  搜索过的在线信息会自动缓存，便于离线筛选。当前缓存
+                  <strong id="cacheCount">0</strong> 首。
+                </p>
+                <div class="vertical-buttons">
+                  <button class="button secondary" id="exportCache">
+                    <span data-icon="export"></span>导出数据缓存</button
+                  ><button class="button secondary" id="importCache">
+                    <span data-icon="import"></span>导入缓存 JSON</button
+                  ><button class="button secondary" id="enrichLibrary">
+                    <span data-icon="refresh"></span>更新曲库在线信息</button
+                  ><button class="button secondary" id="packFolder">
+                    <span data-icon="package"></span>将歌曲目录打包为 ZIP
+                  </button>
+                </div>
+              </div>
+              <div class="card">
+                <h2>旧配置与兼容工具</h2>
+                <p class="field-hint">
+                  可导入原版
+                  .brset。无效路径和矛盾条件会直接提示。原版专用功能也保留了独立入口。
+                </p>
+                <label
+                  >内置原版方案<select id="legacyPreset">
+                    <option value="">选择一个示例配置…</option>
+                  </select></label
+                ><button class="button secondary full" id="loadLegacyPreset">
+                  载入到新版
+                </button>
+                <div class="legacy-buttons">
+                  <button data-legacy="spider">原版主程序 ↗</button
+                  ><button data-legacy="cache">原版缓存工具 ↗</button
+                  ><button data-legacy="playlist">原版歌单编辑器 ↗</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="page hidden" id="page-help">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">第一次用？从这里开始</div>
+              <h1>三步找到歌，然后放进游戏。</h1>
+              <p>不需要先理解全部参数。先用推荐方案，之后再慢慢调整。</p>
+            </div>
+            <button class="button primary" data-page="discover">
+              现在开始找歌 <span data-icon="arrow"></span>
+            </button>
+          </div>
+          <div class="help-steps">
+            <article class="card">
+              <b>01</b>
+              <h2>选择想听的音乐</h2>
+              <p>
+                打开“发现歌曲”，保留推荐的“在线找歌”，输入歌名或歌手。没有目标时，也可以留空浏览高评分歌曲。
+              </p>
+            </article>
+            <article class="card">
+              <b>02</b>
+              <h2>让难度适合自己</h2>
+              <p>
+                点击“新手友好”，软件会按方块密度筛选。“块/秒”表示平均每秒要处理多少方块，数值越低通常越轻松。
+              </p>
+            </article>
+            <article class="card">
+              <b>03</b>
+              <h2>选中喜欢的歌再下载</h2>
+              <p>
+                在结果左侧勾选歌曲，确认右侧保存位置，再点“下载已选歌曲”。去“下载任务”查看完成进度。
+              </p>
+            </article>
+          </div>
+          <div class="help-platforms">
+            <article class="card">
+              <span class="platform-icon" data-icon="monitor"></span>
+              <h2>我用 PC 玩</h2>
+              <p>
+                勾选“下载后解压”，保存位置会显示在勾选项下方。默认解压到新版的“歌曲/已解压”；自定义下载位置时，解压到该位置下的“已解压”文件夹。完成后，将每首歌的独立文件夹放入游戏的
+                <code>Beat Saber_Data/CustomLevels</code>
+                目录。具体版本与自定义歌曲支持请按 PC 教程操作。
+              </p>
+              <button
+                class="button secondary"
+                data-external="https://bs.wgzeyu.com/pc-guide/"
+              >
+                打开 PC 新手教程 ↗
+              </button>
+            </article>
+            <article class="card">
+              <span class="platform-icon" data-icon="headset"></span>
+              <h2>我用 Quest 玩</h2>
+              <p>
+                先下载并保留歌曲 ZIP，再使用你已配置的 Quest
+                自定义歌曲工具导入。Quest
+                不同版本的安装方式有差异，按照教程确认你的版本。
+              </p>
+              <button
+                class="button secondary"
+                data-external="https://bs.wgzeyu.com/oq-guide/"
+              >
+                打开 Quest 新手教程 ↗
+              </button>
+            </article>
+          </div>
+          <div class="card faq">
+            <h2>遇到问题时</h2>
+            <details>
+              <summary>为什么一首歌曲也没找到？</summary>
+              <p>
+                先清空关键词，在第二步点击“恢复为不限条件”。星级仅用于排位谱面；缺少数据的歌曲不会满足对应数值条件。还可以增加检索页数。
+              </p>
+            </details>
+            <details>
+              <summary>为什么“歌单文件不存在”？</summary>
+              <p>
+                旧配置保存的是原电脑的绝对路径。回到第一步，点击“选择文件”重新选择
+                .bplist；下载位置也请重新确认。
+              </p>
+            </details>
+            <details>
+              <summary>网络不可用怎么办？</summary>
+              <p>
+                “本地曲库”可以离线查看、导出和解压已有歌曲；“数据缓存”可以筛选已获取的信息。在线找歌和下载新歌需要正常连接相应网站。
+              </p>
+            </details>
+            <details>
+              <summary>ZIP、歌曲文件夹和 .bplist 有什么区别？</summary>
+              <p>
+                ZIP
+                是含音频和谱面的歌曲压缩包；歌曲文件夹是解压后的内容；.bplist
+                只记录歌曲索引，需要另外下载歌曲文件。
+              </p>
+            </details>
+            <details>
+              <summary>旧版功能都放在哪里？</summary>
+              <p>
+                常用搜索、筛选、下载、缓存与歌单功能已整合。高级条件在第二步展开；旧配置和三个原版程序在“设置与工具”。旧站点页面若无法解析，可从网站下载
+                .bplist 再导入。
+              </p>
+            </details>
+          </div>
+          <div class="about-line">
+            原版 BeatSpider：WGzeyu ·
+            <button
+              class="text-button"
+              data-external="https://github.com/WGzeyu/BeatSpider"
+            >
+              项目与许可证 ↗</button
+            ><span>新版 UI 与独立功能模块 · 4.0.0</span>
+          </div>
+        </section>
+      </main>
+      <footer class="statusbar">
+        <span id="statusMessage" role="status" aria-live="polite"
+          >准备就绪 · 从“选择歌曲来源”开始</span
+        ><button class="text-button" data-page="downloads" id="footerQueue">
+          没有进行中的下载
+        </button>
+      </footer>
+    </div>
+    <div id="toast" role="status" class="toast hidden"></div>
+    <dialog id="detailDialog" aria-label="歌曲详情">
+      <button class="dialog-close" id="closeDetails" aria-label="关闭详情">
+        ×
+      </button>
+      <div id="songDetails"></div>
+    </dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

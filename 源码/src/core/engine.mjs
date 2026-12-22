@@ -1,0 +1,1027 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import {
+  defaultFilters,
+  filterMap,
+  validateFilters,
+  convertLegacy,
+  versionOf,
+  tokens,
+  RANGE_FIELDS,
+} from "./filters.mjs";
+import {
+  atomicJSON,
+  exists,
+  safeName,
+  fileName,
+  checkedZip,
+  readSong,
+  scanLibrary,
+  extractSong,
+  zipDirectory,
+} from "./library.mjs";
+
+const API = "https://api.beatsaver.com";
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+const readJSON = async (file, fallback) =>
+  fs
+    .readFile(file, "utf8")
+    .then((t) => JSON.parse(t.replace(/^\uFEFF/, "")))
+    .catch(() => fallback);
+const rowsOf = (value) =>
+  Array.isArray(value) ? value : value.docs || value.maps || value.data || [];
+const allowedCdn = (url) => {
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === "https:" &&
+      (u.hostname === "beatsaver.com" || u.hostname.endsWith(".beatsaver.com"))
+    );
+  } catch {
+    return false;
+  }
+};
+
+export class Engine extends EventEmitter {
+  constructor({ root, dataDir, fetcher = fetch }) {
+    super();
+    this.root = root;
+    this.dataDir = dataDir;
+    this.fetcher = fetcher;
+    this.maps = new Map();
+    this.library = [];
+    this.queue = [];
+    this.logs = [];
+    this.active = 0;
+    this.paused = true;
+    this.persistTail = Promise.resolve();
+    this.searchController = null;
+    this.visionToken = "";
+  }
+  async init() {
+    await fs.mkdir(path.join(this.dataDir, "缓存", "元数据"), {
+      recursive: true,
+    });
+    const oldLibrary = path.resolve(this.root, "..", "下载歌曲");
+    this.settings = {
+      output: path.join(this.root, "歌曲", "下载"),
+      library: (await exists(oldLibrary))
+        ? oldLibrary
+        : path.join(this.root, "歌曲", "下载"),
+      skip: "",
+      concurrency: 3,
+      naming: "[bsr] ([歌名] - [谱师])",
+      extract: false,
+      skipExisting: true,
+      ...(await readJSON(path.join(this.dataDir, "设置", "settings.json"), {})),
+    };
+    await fs.mkdir(this.settings.output, { recursive: true });
+    const saved = await readJSON(
+      path.join(this.dataDir, "任务", "queue.json"),
+      [],
+    );
+    this.settings.concurrency = Math.max(
+      1,
+      Math.min(8, Math.floor(Number(this.settings.concurrency) || 3)),
+    );
+    this.queue = saved.map((j) => ({
+      ...j,
+      status: j.status === "running" ? "pending" : j.status,
+      progress: j.status === "running" ? 0 : j.progress,
+    }));
+    this.logs = await readJSON(
+      path.join(this.dataDir, "日志", "logs.json"),
+      [],
+    );
+    for (const n of await fs.readdir(path.join(this.dataDir, "缓存", "元数据")))
+      if (/\.json$/.test(n)) {
+        const m = await readJSON(
+          path.join(this.dataDir, "缓存", "元数据", n),
+          null,
+        );
+        if (m?.id) this.maps.set(m.id, m);
+      }
+    this.lastConfig = await readJSON(
+      path.join(this.dataDir, "设置", "last-config.json"),
+      null,
+    );
+    return this.snapshot();
+  }
+  extractionPath(output = this.settings.output) {
+    return path.resolve(output) === path.resolve(this.root, "歌曲", "下载")
+      ? path.join(this.root, "歌曲", "已解压")
+      : path.join(output, "已解压");
+  }
+  snapshot() {
+    return {
+      settings: this.settings,
+      extractionPath: this.extractionPath(),
+      queue: this.queue,
+      logs: this.logs.slice(-200),
+      paused: this.paused,
+      active: this.active,
+      cacheCount: this.maps.size,
+      libraryCount: this.library.length,
+      lastConfig: this.lastConfig,
+      version: "4.0.0",
+      fields: RANGE_FIELDS,
+    };
+  }
+  notify(type = "state", data = this.snapshot()) {
+    this.emit("event", { type, data });
+  }
+  log(message, level = "info") {
+    this.logs.push({ time: new Date().toISOString(), message, level });
+    this.logs = this.logs.slice(-1000);
+    this.notify("log", this.logs.at(-1));
+  }
+  persist() {
+    const queue = structuredClone(this.queue),
+      logs = structuredClone(this.logs),
+      settings = structuredClone(this.settings);
+    this.persistTail = this.persistTail
+      .catch(() => {})
+      .then(async () => {
+        await atomicJSON(path.join(this.dataDir, "任务", "queue.json"), queue);
+        await atomicJSON(path.join(this.dataDir, "日志", "logs.json"), logs);
+        await atomicJSON(
+          path.join(this.dataDir, "设置", "settings.json"),
+          settings,
+        );
+      });
+    return this.persistTail;
+  }
+  async saveSettings(input) {
+    const next = { ...this.settings, ...input };
+    if (!next.output?.trim() || !path.isAbsolute(next.output))
+      throw new Error("请选择一个完整的下载文件夹路径");
+    next.concurrency = Math.max(
+      1,
+      Math.min(8, Math.floor(Number(next.concurrency) || 3)),
+    );
+    await fs.mkdir(next.output, { recursive: true });
+    await fs.access(next.output, 2);
+    this.settings = next;
+    await this.persist();
+    this.notify();
+    return next;
+  }
+  async request(
+    url,
+    {
+      signal = this.searchController?.signal,
+      method = "GET",
+      headers = {},
+      body,
+      limit = 32 * 1024 * 1024,
+    } = {},
+  ) {
+    const u = new URL(url);
+    if (u.protocol !== "https:") throw new Error("在线地址必须使用 https://");
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (signal?.aborted) throw new Error("已停止搜索");
+      try {
+        const res = await this.fetcher(url, {
+          method,
+          body,
+          headers: {
+            "User-Agent":
+              "BeatSpiderNext/4.0 (+https://github.com/WGzeyu/BeatSpider)",
+            ...headers,
+          },
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
+            : AbortSignal.timeout(30000),
+        });
+        if (res.status === 429 || res.status >= 500) {
+          if (attempt === 2)
+            throw new Error(`服务暂时繁忙（${res.status}），请稍后重试`);
+          await delay(
+            Math.min(
+              10000,
+              Number(res.headers.get("retry-after") || attempt + 1) * 1000,
+            ),
+          );
+          continue;
+        }
+        if (!res.ok)
+          throw new Error(
+            res.status === 404
+              ? "找不到这首歌曲或歌单，可能已被删除"
+              : `服务返回 ${res.status}，请检查地址或稍后重试`,
+          );
+        if (Number(res.headers.get("content-length") || 0) > limit)
+          throw new Error("返回的数据超过大小限制");
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of res.body) {
+          size += chunk.length;
+          if (size > limit) throw new Error("返回的数据超过大小限制");
+          chunks.push(Buffer.from(chunk));
+        }
+        return Buffer.concat(chunks);
+      } catch (e) {
+        if (signal?.aborted) throw new Error("已停止搜索");
+        if (attempt < 2 && /fetch failed|network|timeout/i.test(e.message)) {
+          await delay(800 * (attempt + 1));
+          continue;
+        }
+        throw new Error(
+          /fetch failed|network|timeout/i.test(e.message)
+            ? "网络连接失败或超时。请检查网络；也可以使用本地曲库或缓存。"
+            : e.message,
+        );
+      }
+    }
+  }
+  async json(url, options) {
+    const buffer = await this.request(url, options);
+    try {
+      return JSON.parse(buffer.toString("utf8").replace(/^\uFEFF/, ""));
+    } catch {
+      throw new Error("该地址没有返回有效 JSON 数据，请使用歌单文件或歌曲链接");
+    }
+  }
+  knownMap(ref) {
+    const id = typeof ref === "string" ? ref : ref?.id,
+      hash = typeof ref === "object" ? ref?.hash : undefined;
+    return (
+      this.maps.get(id) ||
+      [...this.maps.values()].find(
+        (m) =>
+          m.aliasIds?.includes(id) ||
+          (hash &&
+            versionOf(m).hash?.toLowerCase() === String(hash).toLowerCase()),
+      )
+    );
+  }
+  async remember(map) {
+    if (!map?.id) return;
+    const hash = versionOf(map).hash;
+    const old = this.knownMap({ id: map.id, hash });
+    const base =
+      map.localPath && old && (!old.localType || old.stats) ? old : map;
+    const merged = {
+      ...base,
+      localPath: map.localPath || old?.localPath,
+      localType: map.localType || old?.localType,
+      localBytes: map.localBytes ?? old?.localBytes,
+      aliasIds: [
+        ...new Set(
+          [
+            ...(old?.aliasIds || []),
+            ...(map.aliasIds || []),
+            old?.id,
+            map.id,
+          ].filter((id) => id && id !== base.id),
+        ),
+      ],
+    };
+    if (old && old.id !== merged.id) {
+      this.maps.delete(old.id);
+      if (/^[a-z0-9-]+$/i.test(old.id))
+        await fs.rm(
+          path.join(this.dataDir, "缓存", "元数据", old.id + ".json"),
+          { force: true },
+        );
+    }
+    this.maps.set(merged.id, merged);
+    if (/^[a-z0-9-]+$/i.test(merged.id))
+      await atomicJSON(
+        path.join(this.dataDir, "缓存", "元数据", merged.id + ".json"),
+        merged,
+      );
+    return merged;
+  }
+  async resolve(ref) {
+    const value = String(ref)
+      .trim()
+      .replace(/^!bsr\s+/i, "");
+    let id =
+      value.match(/beatsaver\.com\/maps\/([a-f0-9]+)/i)?.[1] ||
+      (/^[a-f0-9]{1,8}$/i.test(value) ? value : null);
+    const hash = /^[a-f0-9]{40}$/i.test(value) ? value : null;
+    if (!id && !hash)
+      throw new Error("请输入 BeatSaver 歌曲 ID、40 位 Hash 或歌曲页面链接");
+    if (hash) {
+      const cached = [...this.maps.values()].find(
+        (m) => versionOf(m).hash?.toLowerCase() === hash.toLowerCase(),
+      );
+      if (cached) return cached;
+    }
+    if (
+      id &&
+      this.maps.has(id.toLowerCase()) &&
+      !this.maps.get(id.toLowerCase()).localType
+    )
+      return this.maps.get(id.toLowerCase());
+    const map = await this.json(
+      `${API}/maps/${hash ? "hash/" + hash : "id/" + id}`,
+    );
+    return this.remember(map);
+  }
+  publicMap(map) {
+    const v = versionOf(map);
+    return {
+      id: map.id,
+      name: map.metadata?.songName || map.name,
+      subtitle: map.metadata?.songAuthorName || "",
+      mapper: map.metadata?.levelAuthorName || map.uploader?.name || "",
+      bpm: map.metadata?.bpm,
+      duration: map.metadata?.duration,
+      score: map.stats?.score,
+      upvotes: map.stats?.upvotes,
+      ranked: map.ranked,
+      automapper: map.automapper,
+      hash: v.hash,
+      cover: v.coverURL || "",
+      preview: v.previewURL || "",
+      diffs: v.diffs || [],
+      tags: map.tags || [],
+      local: Boolean(map.localPath),
+      localPath: map.localPath,
+      localType: map.localType,
+      description: map.description || "",
+      downloadable: Boolean(map.localPath || v.downloadURL),
+    };
+  }
+  async scan(folder = this.settings.library) {
+    const result = await scanLibrary(folder, (n) =>
+      this.notify("progress", {
+        stage: "scan",
+        message: `正在读取本地歌曲，已找到 ${n} 首…`,
+      }),
+    );
+    this.library = [];
+    for (const m of result.songs) this.library.push(await this.remember(m));
+    this.settings.library = folder;
+    await this.persist();
+    this.log(
+      `本地扫描完成：${this.library.length} 首歌曲${result.errors.length ? "，" + result.errors.length + " 个文件未能读取" : ""}`,
+    );
+    this.notify();
+    return {
+      songs: this.library.map((m) => this.publicMap(m)),
+      errors: result.errors,
+    };
+  }
+  buildSearchURL(config, page) {
+    const f = config.filters || defaultFilters(),
+      u = new URL(`${API}/search/text/${page}`);
+    // BeatSaver defines automapper=true as both and false as AI only; final filtering handles "no".
+    u.searchParams.set("q", config.input || "");
+    u.searchParams.set("sortOrder", config.sort || "Rating");
+    u.searchParams.set("order", config.sort || "Rating");
+    u.searchParams.set("automapper", f.automapper === "yes" ? "false" : "true");
+    if (f.ranked === "yes") u.searchParams.set("leaderboard", "ScoreSaber");
+    for (const [key, apiKey, scale] of [
+      ["bpm", "Bpm", 1],
+      ["duration", "Duration", 1],
+      ["nps", "Nps", 1],
+      ["score", "Rating", 0.01],
+      ["stars", "SsStars", 1],
+      ["upvotes", "UpVotes", 1],
+      ["downvotes", "DownVotes", 1],
+    ]) {
+      const r = f.ranges?.[key];
+      if (r)
+        for (let i = 0; i < 2; i++)
+          if (r[i] !== "" && r[i] != null)
+            u.searchParams.set(
+              (i ? "max" : "min") + apiKey,
+              String(Number(r[i]) * scale),
+            );
+    }
+    if (f.includeTags)
+      u.searchParams.set(
+        "tags",
+        tokens(f.includeTags).join(f.tagIncludeMode === "and" ? "," : "|"),
+      );
+    if (f.fullSpread !== "any")
+      u.searchParams.set(
+        "fullSpread",
+        f.fullSpread === "yes" ? "true" : "false",
+      );
+    return u.toString();
+  }
+  async refsFromInput(input) {
+    if (await exists(input)) {
+      const s = await fs.stat(input);
+      if (s.size > 50 * 1024 * 1024) throw new Error("歌单文件过大");
+      return JSON.parse(
+        (await fs.readFile(input, "utf8")).replace(/^\uFEFF/, ""),
+      );
+    }
+    if (/^https:\/\//i.test(input)) {
+      const bytes = await this.request(input, { limit: 50 * 1024 * 1024 });
+      const text = bytes.toString("utf8");
+      try {
+        return JSON.parse(text);
+      } catch {}
+      const refs = [
+        ...text.matchAll(
+          /(?:https?:\/\/)?(?:www\.)?beatsaver\.com\/maps\/([a-f0-9]+)/gi,
+        ),
+      ].map((m) => m[1]);
+      if (refs.length)
+        return { songs: [...new Set(refs)].map((key) => ({ key })) };
+      const link = text.match(
+        /https:\/\/[^\s"'<>]+\.(?:bplist|json)(?:\?[^\s"'<>]*)?/i,
+      )?.[0];
+      if (link && link !== input)
+        return this.json(link.replaceAll("&amp;", "&"));
+      throw new Error(
+        "页面中没有可读取的歌曲列表。请在网站下载 .bplist 歌单，再选择“导入歌单”。",
+      );
+    }
+    throw new Error(
+      "歌单文件不存在，请点击“选择文件”，或粘贴 https:// 歌单链接",
+    );
+  }
+  async search(config) {
+    if (this.searchController) throw new Error("已有搜索正在进行，请先停止");
+    const f = { ...defaultFilters(), ...config.filters };
+    const issues = validateFilters(f);
+    if (issues.length) throw new Error(issues.join("；"));
+    if (config.source === "scoresaber" && f.ranked === "no")
+      throw new Error(
+        "ScoreSaber 排位来源与“排除排位曲”条件矛盾，请取消其中一个条件",
+      );
+    if (f.cover?.enabled && !this.visionToken)
+      throw new Error(
+        "封面识别需要 Google Cloud Vision 凭据，请在高级筛选中填写，或关闭封面识别",
+      );
+    this.searchController = new AbortController();
+    const signal = this.searchController.signal;
+    const max = Math.max(1, Math.min(10000, Number(config.maxResults) || 40)),
+      pageStart = Math.max(0, Number(config.page) || 0),
+      limitPages = Math.max(1, Math.min(500, Number(config.maxPages) || 10));
+    let scanned = 0,
+      matched = [],
+      warnings = [],
+      seen = new Set();
+    let page = pageStart,
+      truncated = false;
+    const accept = async (map) => {
+      if (!map?.id || seen.has(map.id)) return;
+      seen.add(map.id);
+      scanned++;
+      const remembered = await this.remember(map);
+      if (
+        filterMap(remembered, f) &&
+        (!f.cover.enabled || (await this.coverMatches(remembered, f.cover)))
+      )
+        matched.push(remembered);
+    };
+    try {
+      const source = config.source || "online";
+      if (source === "cache") {
+        if (config.input?.trim()) {
+          const data = await this.refsFromInput(config.input.trim());
+          for (const m of rowsOf(data)) if (m.metadata) await accept(m);
+        } else
+          for (const m of [...this.maps.values()]) {
+            if (signal.aborted) break;
+            await accept(m);
+            if (matched.length >= max) {
+              truncated = true;
+              break;
+            }
+          }
+      } else if (
+        source === "manual" ||
+        source === "playlist" ||
+        source === "beastsaber"
+      ) {
+        let refs;
+        const playlistId = String(config.input || "").match(
+          /beatsaver\.com\/playlists\/(\d+)/i,
+        )?.[1];
+        if (playlistId) {
+          for (
+            let p = pageStart;
+            p < pageStart + limitPages && matched.length < max;
+            p++
+          ) {
+            const data = await this.json(
+              `${API}/playlists/id/${playlistId}/${p}`,
+            );
+            const rows = rowsOf(data);
+            if (!rows.length) break;
+            for (const row of rows) await accept(row.map || row);
+            truncated = p === pageStart + limitPages - 1;
+          }
+        } else {
+          if (source === "manual")
+            refs = String(config.input || "")
+              .split(/[\s,，;；]+/)
+              .filter(Boolean)
+              .filter((x) => x.toLowerCase() !== "!bsr");
+          else {
+            const data = await this.refsFromInput(
+              String(config.input || "").trim(),
+            );
+            refs = (data.songs || rowsOf(data)).map(
+              (m) => m.hash || m.key || m.id || m,
+            );
+          }
+          if (!refs?.length)
+            throw new Error("没有找到歌曲，请填写歌曲 ID，或重新选择歌单");
+          for (const ref of refs) {
+            if (signal.aborted) break;
+            this.notify("progress", {
+              message: `正在读取歌曲 ${scanned + 1} / ${refs.length}…`,
+            });
+            try {
+              await accept(await this.resolve(ref));
+            } catch (e) {
+              if (signal.aborted) break;
+              warnings.push(`${String(ref).slice(0, 45)}：${e.message}`);
+            }
+            if (matched.length >= max) {
+              truncated = refs.length > scanned;
+              break;
+            }
+          }
+        }
+      } else {
+        let mapperId;
+        if (source === "mapper") {
+          const value = String(config.input || "").trim();
+          if (!value) throw new Error("请填写谱师名字或个人页面链接");
+          mapperId =
+            value.match(/\/profile\/(\d+)/i)?.[1] ||
+            (/^\d+$/.test(value) ? value : null);
+          if (!mapperId) {
+            const name = value.match(/\/profile\/([^/?#]+)/i)?.[1] || value;
+            const user = await this.json(
+              `${API}/users/name/${encodeURIComponent(name)}`,
+            );
+            mapperId = user.id;
+          }
+        }
+        for (; page < pageStart + limitPages && matched.length < max; page++) {
+          if (signal.aborted) break;
+          this.notify("progress", {
+            message: `正在读取第 ${page + 1} 页，已找到 ${matched.length} 首符合条件的歌曲…`,
+          });
+          let rows;
+          if (source === "scoresaber") {
+            const u = new URL("https://scoresaber.com/api/leaderboards");
+            u.searchParams.set("ranked", "true");
+            u.searchParams.set("page", String(page + 1));
+            u.searchParams.set("limit", "40");
+            for (const [i, key] of [
+              [0, "minStar"],
+              [1, "maxStar"],
+            ]) {
+              const n = f.ranges?.stars?.[i];
+              if (n !== "" && n != null) u.searchParams.set(key, n);
+            }
+            const data = await this.json(u.toString());
+            rows = [];
+            for (const board of data.leaderboards || data.data || []) {
+              try {
+                const m = await this.resolve(board.songHash || board.hash);
+                const diff = versionOf(m).diffs?.find(
+                  (d) =>
+                    d.difficulty ===
+                      (board.difficulty?.difficultyRaw || "").split("_")[1] &&
+                    "Solo" + d.characteristic === board.difficulty?.gameMode,
+                );
+                if (diff) diff.stars = board.stars;
+                m.ranked = board.ranked;
+                await this.remember(m);
+                rows.push(m);
+              } catch (e) {
+                if (signal.aborted) break;
+                warnings.push(e.message);
+              }
+            }
+          } else {
+            const data = await this.json(
+              source === "mapper"
+                ? `${API}/maps/uploader/${mapperId}/${page}`
+                : this.buildSearchURL(config, page),
+            );
+            rows = rowsOf(data);
+          }
+          if (!rows.length) break;
+          for (const m of rows) {
+            await accept(m);
+            if (matched.length >= max) break;
+          }
+          if (matched.length >= max || page === pageStart + limitPages - 1)
+            truncated = true;
+          await delay(180);
+        }
+      }
+      this.lastConfig = { ...config, version: 4, filters: f };
+      await atomicJSON(
+        path.join(this.dataDir, "设置", "last-config.json"),
+        this.lastConfig,
+      );
+      this.log(
+        `${signal.aborted ? "搜索已停止" : "搜索完成"}：读取 ${scanned} 首，符合 ${matched.length} 首${warnings.length ? "，部分歌曲读取失败" : ""}`,
+      );
+      await this.persist();
+      return {
+        songs: matched.slice(0, max).map((m) => this.publicMap(m)),
+        scanned,
+        warnings: warnings.slice(0, 30),
+        truncated,
+        cancelled: signal.aborted,
+      };
+    } catch (e) {
+      if (signal.aborted)
+        return {
+          songs: matched.map((m) => this.publicMap(m)),
+          scanned,
+          warnings: [],
+          cancelled: true,
+        };
+      this.log(e.message, "error");
+      throw e;
+    } finally {
+      this.searchController = null;
+      this.notify();
+    }
+  }
+  cancelSearch() {
+    this.searchController?.abort();
+    return true;
+  }
+  async coverMatches(map, config) {
+    const v = versionOf(map);
+    if (!v.coverURL || !/^https:/.test(v.coverURL)) return false;
+    const cacheFile = path.join(
+      this.dataDir,
+      "缓存",
+      "封面标签",
+      safeName(v.hash || map.id) + ".json",
+    );
+    let labels = await readJSON(cacheFile, null);
+    if (!labels) {
+      const apiKey = this.visionToken.startsWith("AIza");
+      const value = await this.json(
+        "https://vision.googleapis.com/v1/images:annotate" +
+          (apiKey ? "?key=" + encodeURIComponent(this.visionToken) : ""),
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(!apiKey ? { Authorization: "Bearer " + this.visionToken } : {}),
+          },
+          body: JSON.stringify({
+            requests: [
+              {
+                image: { source: { imageUri: v.coverURL } },
+                features: [{ type: "LABEL_DETECTION", maxResults: 40 }],
+              },
+            ],
+          }),
+        },
+      );
+      if (value.responses?.[0]?.error)
+        throw new Error("封面识别失败，请检查 Vision 凭据及服务状态");
+      labels = value.responses?.[0]?.labelAnnotations || [];
+      await atomicJSON(cacheFile, labels);
+    }
+    const include = labels
+        .filter((l) => l.score * 100 >= Number(config.minConfidence || 50))
+        .map((l) => l.description.toLowerCase()),
+      exclude = labels
+        .filter((l) => l.score * 100 >= Number(config.excludeConfidence || 50))
+        .map((l) => l.description.toLowerCase());
+    const match = (need, have, mode) =>
+      !need.length ||
+      (mode === "and"
+        ? need.every((t) => have.includes(t))
+        : need.some((t) => have.includes(t)));
+    return (
+      match(tokens(config.include), include, config.includeMode) &&
+      (!tokens(config.exclude).length ||
+        !match(tokens(config.exclude), exclude, config.excludeMode))
+    );
+  }
+  async enqueue(ids, options = {}) {
+    const output = options.output || this.settings.output;
+    if (!path.isAbsolute(output)) throw new Error("请先选择下载目录");
+    await fs.mkdir(output, { recursive: true });
+    await fs.access(output, 2);
+    let skippedIds = new Set();
+    if (this.settings.skip) {
+      const scan = await scanLibrary(this.settings.skip);
+      skippedIds = new Set(
+        scan.songs.flatMap((m) => [m.id, versionOf(m).hash]).filter(Boolean),
+      );
+    }
+    let count = 0,
+      skipped = 0;
+    for (const id of [...new Set(ids)]) {
+      const map = this.knownMap(id);
+      if (!map) throw new Error("歌曲信息已失效，请重新搜索");
+      if (skippedIds.has(id) || skippedIds.has(versionOf(map).hash)) {
+        skipped++;
+        continue;
+      }
+      if (
+        this.queue.some(
+          (j) =>
+            j.map.id === map.id && ["pending", "running"].includes(j.status),
+        )
+      )
+        continue;
+      this.queue.push({
+        id: randomUUID(),
+        map,
+        output,
+        naming: options.naming || this.settings.naming,
+        extract: options.extract ?? this.settings.extract,
+        status: "pending",
+        progress: 0,
+        createdAt: new Date().toISOString(),
+      });
+      count++;
+    }
+    this.paused = false;
+    await this.persist();
+    this.log(
+      `已加入 ${count} 首歌曲${skipped ? "，跳过已有歌曲 " + skipped + " 首" : ""}`,
+    );
+    this.notify();
+    void this.pump();
+    return { count, skipped };
+  }
+  async pump() {
+    while (!this.paused && this.active < this.settings.concurrency) {
+      const job = this.queue.find((j) => j.status === "pending");
+      if (!job) break;
+      this.active++;
+      job.status = "running";
+      job.error = "";
+      this.notify();
+      this.downloadJob(job)
+        .then(
+          () => {
+            if (job.status === "running") job.status = "done";
+            job.progress = 100;
+            this.log(
+              `${job.status === "skipped" ? "已跳过" : "已完成"}：${job.map.metadata?.songName || job.map.name}`,
+            );
+          },
+          (e) => {
+            job.status = "error";
+            job.error = e.message;
+            this.log(
+              `下载失败：${job.map.metadata?.songName || job.map.name}；${e.message}`,
+              "error",
+            );
+          },
+        )
+        .finally(async () => {
+          this.active--;
+          try {
+            await this.persist();
+          } catch (e) {
+            this.log("保存任务记录失败：" + e.message, "error");
+          }
+          this.notify();
+          void this.pump();
+        });
+    }
+  }
+  async downloadJob(job) {
+    const map = job.map,
+      name = fileName(map, job.naming),
+      target = path.join(job.output, name + ".zip");
+    const extractionRoot = this.extractionPath(job.output);
+    const extracted = path.join(extractionRoot, name);
+    if (await exists(target)) {
+      checkedZip(target);
+      if (job.extract && !(await exists(extracted)))
+        await extractSong(target, extracted);
+      job.status = "skipped";
+      job.result = target;
+      return;
+    }
+    const temp = path.join(job.output, "." + job.id + ".part");
+    try {
+      // A stopped application may leave its own partial file; restarting must retry it from zero.
+      if (await exists(temp)) await fs.unlink(temp);
+      if (map.localPath && (await exists(map.localPath))) {
+        if (map.localType === "directory")
+          await zipDirectory(map.localPath, temp);
+        else {
+          checkedZip(map.localPath);
+          await fs.copyFile(map.localPath, temp);
+        }
+        job.method = "本地复制";
+      } else {
+        const url = versionOf(map).downloadURL;
+        if (!allowedCdn(url))
+          throw new Error(
+            "歌曲没有可用的官方 BeatSaver 下载地址，请刷新歌曲信息",
+          );
+        const res = await this.fetcher(url, {
+          headers: { "User-Agent": "BeatSpiderNext/4.0" },
+          signal: AbortSignal.timeout(180000),
+        });
+        if (!res.ok)
+          throw new Error(
+            `下载服务器返回 ${res.status}，点击“重试失败项”可再次尝试`,
+          );
+        const total = Number(res.headers.get("content-length") || 0);
+        if (total > 200 * 1024 * 1024) throw new Error("歌曲包超过 200 MiB");
+        let size = 0,
+          last = 0;
+        const handle = await fs.open(temp, "wx");
+        try {
+          for await (const chunk of res.body) {
+            size += chunk.length;
+            if (size > 200 * 1024 * 1024) throw new Error("歌曲包超过 200 MiB");
+            await handle.write(chunk);
+            job.bytes = size;
+            job.total = total;
+            job.progress = total
+              ? Math.min(99, Math.round((size / total) * 100))
+              : 0;
+            if (Date.now() - last > 300) {
+              last = Date.now();
+              this.notify("queue", {
+                queue: this.queue,
+                paused: this.paused,
+                active: this.active,
+              });
+            }
+          }
+        } finally {
+          await handle.close();
+        }
+        if (total && size !== total)
+          throw new Error("下载未完成，文件大小不匹配，请重试");
+        job.method = "在线下载";
+      }
+      checkedZip(temp);
+      // Publish without replacing an existing song when two custom names collide.
+      try {
+        try {
+          await fs.link(temp, target);
+        } catch (e) {
+          if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV"].includes(e.code))
+            throw e;
+          // FAT/exFAT and some shared folders do not support hard links.
+          await fs.copyFile(temp, target, fs.constants.COPYFILE_EXCL);
+        }
+      } catch (e) {
+        if (e.code !== "EEXIST") throw e;
+        checkedZip(target);
+        job.status = "skipped";
+      }
+      job.result = target;
+      if (job.extract && !(await exists(extracted)))
+        await extractSong(target, extracted);
+    } finally {
+      if (await exists(temp)) await fs.unlink(temp);
+    }
+  }
+  async controlQueue(action) {
+    if (action === "pause") this.paused = true;
+    else if (action === "resume") this.paused = false;
+    else if (action === "retry") {
+      for (const j of this.queue)
+        if (j.status === "error") {
+          j.status = "pending";
+          j.progress = 0;
+          j.error = "";
+        }
+      this.paused = false;
+    } else if (action === "clear")
+      this.queue = this.queue.filter(
+        (j) => !["done", "skipped"].includes(j.status),
+      );
+    await this.persist();
+    this.notify();
+    void this.pump();
+    return this.snapshot();
+  }
+  async exportPlaylist(ids, file, details = {}) {
+    if (!ids.length) throw new Error("请先选择要导出的歌曲");
+    const songs = ids.map(
+      (ref) =>
+        this.knownMap(ref) ||
+        (ref &&
+        typeof ref === "object" &&
+        /^[a-f0-9]{40}$/i.test(ref.hash || "")
+          ? {
+              id: ref.id || "local-" + ref.hash.toLowerCase(),
+              name: ref.name,
+              metadata: { songName: ref.name, levelAuthorName: ref.mapper },
+              versions: [{ hash: ref.hash }],
+            }
+          : null),
+    );
+    if (songs.some((m) => !m))
+      throw new Error("部分歌曲信息已失效，请重新搜索或重新加入歌单后再导出");
+    const missing = songs.filter(
+      (m) => !/^([a-f0-9]{40})$/i.test(versionOf(m).hash || ""),
+    );
+    if (missing.length)
+      throw new Error(
+        "部分本地歌曲缺少标准 Hash，请先搜索相同歌曲补全在线信息，再导出歌单",
+      );
+    const playlist = {
+      playlistTitle: details.title || "我的 BeatSpider 歌单",
+      playlistAuthor: details.author || "BeatSpider Next",
+      playlistDescription: details.description || "",
+      songs: songs.map((m) => ({
+        key: m.id.startsWith("local-") ? undefined : m.id,
+        hash: versionOf(m).hash.toUpperCase(),
+        songName: m.metadata?.songName || m.name,
+        levelAuthorName: m.metadata?.levelAuthorName || "",
+      })),
+      customData: { syncURL: "" },
+    };
+    await fs.writeFile(file, JSON.stringify(playlist, null, 2), "utf8");
+    this.log(`已导出歌单：${songs.length} 首`);
+    return { file, count: songs.length };
+  }
+  async loadConfig(file) {
+    const raw = JSON.parse(
+      (await fs.readFile(file, "utf8")).replace(/^\uFEFF/, ""),
+    );
+    const config = convertLegacy(raw);
+    const warnings = validateFilters(config.filters);
+    if (config.source === "scoresaber" && config.filters.ranked === "no")
+      warnings.push(
+        "ScoreSaber 排位来源与“排除排位曲”条件矛盾，请取消其中一个条件",
+      );
+    for (const [key, p] of Object.entries(config.legacyPaths || {}))
+      if (p && !(await exists(p)))
+        warnings.push(
+          `旧配置的${{ playlist: "歌单", output: "输出", library: "曲库", skip: "跳过目录" }[key]}路径不存在，请重新选择`,
+        );
+    return { config, warnings };
+  }
+  async saveConfig(config, file) {
+    await atomicJSON(file, { ...config, version: 4 });
+    return file;
+  }
+  async exportCache(file) {
+    await atomicJSON(file, {
+      version: 4,
+      exportedAt: new Date().toISOString(),
+      docs: [...this.maps.values()].map(({ localPath, localType, ...m }) => m),
+    });
+    return file;
+  }
+  async enrich(ids) {
+    let count = 0,
+      errors = [];
+    for (const id of ids) {
+      try {
+        const map = this.knownMap(id);
+        if (!map) {
+          errors.push("该歌曲信息已失效，请重新扫描曲库");
+          continue;
+        }
+        const ref = /^[a-f0-9]{1,8}$/i.test(id) ? id : versionOf(map).hash;
+        if (!ref) {
+          errors.push("该歌曲没有可查询的 ID 或 Hash");
+          continue;
+        }
+        const online = await this.json(
+          `${API}/maps/${ref.length === 40 ? "hash" : "id"}/${ref}`,
+        );
+        await this.remember(online);
+        count++;
+      } catch (e) {
+        errors.push(e.message);
+      }
+    }
+    return { count, errors };
+  }
+  async unpack(ids, output) {
+    let count = 0;
+    for (const id of ids) {
+      const m = this.knownMap(id);
+      if (!m?.localPath || m.localType !== "zip") continue;
+      await extractSong(
+        m.localPath,
+        path.join(output, fileName(m, this.settings.naming)),
+      );
+      count++;
+    }
+    if (!count) throw new Error("请选择本地 ZIP 歌曲包");
+    this.log(`已解压 ${count} 首歌曲`);
+    return { count };
+  }
+  async flush() {
+    this.paused = true;
+    this.cancelSearch();
+    await this.persist();
+    await this.persistTail;
+  }
+}

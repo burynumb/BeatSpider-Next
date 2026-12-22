@@ -1,0 +1,23 @@
+{
+  "name": "beatspider-next",
+  "version": "4.0.0",
+  "description": "BeatSpider 新版 · 面向新手的 Beat Saber 歌曲工具",
+  "private": true,
+  "type": "module",
+  "main": "src/desktop/main.cjs",
+  "author": "BeatSpider Next contributors",
+  "license": "MPL-2.0",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "adm-zip": "0.6.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  }
+}
