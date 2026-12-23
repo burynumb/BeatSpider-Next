@@ -4,7 +4,23 @@
 
 ## 下载与使用
 
-从 [Releases](https://github.com/burynumb/BeatSpider-Next/releases) 下载 Windows x64 便携版 ZIP，完整解压后双击 `启动新版.exe`。日常运行无需安装 Node.js。
+从 [Releases](https://github.com/burynumb/BeatSpider-Next/releases) 下载文件名以 `Windows-x64.zip` 结尾的便携版，完整解压到可写目录，双击 **`启动新版.exe`**。日常运行无需安装 Node.js，也无需下载源码。
+
+**找不到启动器？** GitHub 的 `Source code (zip)`、`Code → Download ZIP` 和 Git 克隆得到的都是源码，不含 `启动新版.exe` 和 `程序/`。可以下载上面的便携版，或按[开发和打包](#开发和打包)中的步骤从源码启动。
+
+### 便携版需要哪些文件
+
+| 文件或目录 | 用途 |
+| --- | --- |
+| `启动新版.exe` | 启动同级 `程序/` 目录中的 `BeatSpider新版.exe` |
+| `程序/` | 包含主程序、Electron 运行依赖和应用资源。请完整保留，启动时不会自动补齐 |
+| `程序/兼容工具/` | 提供三个原版工具和演示配置，新版主程序可以独立启动 |
+| `用户数据/` | 首次启动时创建，保存设置、任务和歌单等个人数据 |
+| `歌曲/下载/` | 首次启动时按默认设置创建，存放下载的歌曲 ZIP |
+
+换电脑时请一并备份已有的歌曲和用户数据，另选的曲库和下载目录也要单独复制。详见[目录与备份](文档/目录与备份.md)。
+
+### 主要功能
 
 - 在线找歌、谱师搜索、歌单导入、歌曲 ID、数据缓存和排位曲等来源。
 - 新手难度方案、歌曲时长、评分、玩法、组件和标签等高级筛选。
@@ -24,25 +40,30 @@
 | `源码/scripts/` | 检查、打包及原版兼容工具准备脚本 |
 | `文档/` | 功能说明、目录整理与验证记录 |
 
-运行时会在交付目录中生成“程序”“歌曲”“用户数据”等目录，具体位置见 [目录与备份](文档/目录与备份.md)。
-
 ## 开发和打包
 
-在 Windows 的 PowerShell 中执行以下命令。需要支持 Electron 与项目依赖的 Node.js 版本（22.12 或更新版本）。
+### 从源码启动
+
+在 Windows 上安装 Node.js 22.12 或更高版本及 npm。在仓库根目录打开 PowerShell，首次运行以下命令。
 
 ```powershell
 cd 源码
 npm ci
-npm test
-npm run check
 npm start
 ```
 
-打包便携版需要 Electron 运行时和 Windows .NET Framework C# 编译器。
+后续可在 `源码/` 下直接执行 `npm start`。开发版使用 `开发数据/`，与便携版的 `用户数据/` 分开。两者默认下载目录都是 `歌曲/下载/`。可用 `npm test` 运行测试，用 `npm run check` 检查语法。
+
+### 构建 Windows x64 便携版
+
+安装依赖后，关闭正在运行的新版程序，在 `源码/` 下执行以下命令。打包需要 Electron 运行时，编译启动器需要 Windows .NET Framework 4.x 的 C# 编译器。
 
 ```powershell
+# 在仓库根目录生成或更新 程序/
 npm run package
+# 在仓库根目录生成 启动新版.exe
 ./scripts/build-launcher.ps1
+# 补齐 程序/兼容工具/ 下的原版工具和演示配置
 ./scripts/install-legacy-tools.ps1
 ```
 

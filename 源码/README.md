@@ -1,6 +1,6 @@
 # BeatSpider 新版源码
 
-这是中文桌面版的独立实现。日常使用请返回上一级双击 `启动新版.exe`；运行已打包程序不需要 Node.js。
+源码仓库不包含 `启动新版.exe` 和 `程序/`。开发时可直接按下方步骤启动，无需先打包。日常使用可下载 [Windows x64 便携版](https://github.com/burynumb/BeatSpider-Next/releases)，完整解压后双击 `启动新版.exe`，无需安装 Node.js。
 
 ## 分类
 
@@ -19,7 +19,7 @@
 
 ## 开发命令
 
-在 Windows 上安装适合项目依赖的 Node.js / npm 后，在本目录打开终端。首次安装依赖、下载 Electron 或构建依赖需要联网。
+在 Windows 上安装 Node.js 22.12 或更高版本及 npm，在仓库根目录打开 PowerShell。如果已在 `源码/` 目录，请跳过第一行。首次安装依赖和下载 Electron 需要联网。
 
 ```powershell
 cd 源码
@@ -27,7 +27,7 @@ npm ci
 npm start
 ```
 
-从项目根目录执行以上命令。Electron 首次开发启动会下载运行时；若自动下载失败，可在同一个 PowerShell 终端执行 `./scripts/prepare-runtime.ps1`，通过官方发布文件和包内校验值准备运行时，再执行 `npm start` 或 `npm run package`。
+以下命令均在 `源码/` 目录执行。若 Electron 运行时自动下载失败，可在同一个 PowerShell 终端执行 `./scripts/prepare-runtime.ps1`，通过官方发布文件和包内校验值准备运行时，再执行 `npm start` 或 `npm run package`。
 
 | 命令 | 用途 |
 | --- | --- |
