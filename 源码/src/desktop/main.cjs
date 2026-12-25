@@ -90,23 +90,37 @@ async function pick(args = {}) {
     return result.canceled ? null : result.filePath;
   }
   const folder = args.kind === "folder";
+  const multiple = folder && args.multiple === true;
   const result = await dialog.showOpenDialog(win, {
     title: args.title || (folder ? "选择文件夹" : "选择文件"),
     defaultPath: args.defaultPath || root,
-    properties: folder ? ["openDirectory", "createDirectory"] : ["openFile"],
+    properties: multiple
+      ? ["openDirectory", "multiSelections"]
+      : folder
+        ? ["openDirectory", "createDirectory"]
+        : ["openFile"],
     filters: folder
       ? undefined
       : [
           {
-            name: "歌曲列表 / 配置 / 缓存",
+            name:
+              args.kind === "playlist"
+                ? "Beat Saber 歌单"
+                : "歌曲列表 / 配置 / 缓存",
             extensions:
-              args.kind === "config"
-                ? ["brset", "json"]
-                : ["bplist", "json", "brset"],
+              args.kind === "playlist"
+                ? ["bplist", "json"]
+                : args.kind === "config"
+                  ? ["brset", "json"]
+                  : ["bplist", "json", "brset"],
           },
         ],
   });
-  return result.canceled ? null : result.filePaths[0];
+  return result.canceled
+    ? null
+    : multiple
+      ? result.filePaths
+      : result.filePaths[0];
 }
 async function dispatch(method, args = {}) {
   switch (method) {
@@ -115,7 +129,7 @@ async function dispatch(method, args = {}) {
     case "pick":
       return pick(args);
     case "scan":
-      return engine.scan(args.folder);
+      return engine.scan(args.folders ?? args.folder);
     case "search":
       return engine.search(args);
     case "cancelSearch":
@@ -126,6 +140,8 @@ async function dispatch(method, args = {}) {
       return engine.controlQueue(args.action);
     case "settings":
       return engine.saveSettings(args);
+    case "importPlaylist":
+      return engine.importPlaylist(args.file);
     case "exportPlaylist":
       return engine.exportPlaylist(args.ids, args.file, args.details);
     case "configLoad":
@@ -147,7 +163,10 @@ async function dispatch(method, args = {}) {
       engine.visionToken = String(args.token || "");
       return true;
     case "openFolder": {
-      const p = args.path || engine.settings.output;
+      const job = engine.queue.find((j) => j.id === args.extractionJob);
+      const p = job?.extract
+        ? engine.extractionPath(job.output)
+        : args.path || engine.settings.output;
       await fs.access(p);
       return shell.openPath(p);
     }

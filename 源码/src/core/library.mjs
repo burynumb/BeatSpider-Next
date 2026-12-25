@@ -186,6 +186,24 @@ export async function readSong(location) {
       offset: d.noteJumpStartBeatOffset,
     });
   const computedHash = sets.length ? hash.digest("hex") : null;
+  // A v4 copy can be identified locally without inventing a BeatSaver hash.
+  let localFingerprint;
+  if (!computedHash && info.difficultyBeatmaps?.length) {
+    const files = new Set(
+      info.difficultyBeatmaps.flatMap((d) =>
+        [d.beatmapDataFilename, d.lightshowDataFilename].filter(Boolean),
+      ),
+    );
+    if (files.size) {
+      try {
+        const fingerprint = createHash("sha256").update(infoBytes);
+        for (const file of files) fingerprint.update(await read(file));
+        localFingerprint = fingerprint.digest("hex");
+      } catch {
+        // Incomplete v4 maps can still be listed by ID or path.
+      }
+    }
+  }
   const id = path
     .basename(location)
     .match(/^([0-9a-f]{1,8})(?:\s|\()/i)?.[1]
@@ -226,12 +244,17 @@ export async function readSong(location) {
       { hash: computedHash, state: "Published", diffs, coverURL: cover },
     ],
     localPath: location,
+    localFingerprint,
     localType: stat.isFile() ? "zip" : "directory",
     localBytes: stat.isFile() ? stat.size : 0,
     localModified: stat.mtimeMs,
   };
 }
-export async function scanLibrary(folder, onProgress = () => {}) {
+export async function scanLibrary(
+  folder,
+  onProgress = () => {},
+  read = readSong,
+) {
   if (!(await exists(folder)))
     throw new Error("歌曲目录不存在，请重新选择文件夹");
   const songs = [],
@@ -239,12 +262,19 @@ export async function scanLibrary(folder, onProgress = () => {}) {
   let examined = 0;
   const walk = async (dir, depth) => {
     if (depth > 6) return;
-    const entries = await fs.readdir(dir, { withFileTypes: true });
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      if (!depth) throw error;
+      errors.push({ path: dir, error: error.message });
+      return;
+    }
     if (
       entries.some((e) => e.name.toLowerCase() === "info.dat" && e.isFile())
     ) {
       try {
-        songs.push(await readSong(dir));
+        songs.push(await read(dir));
       } catch (e) {
         errors.push({ path: dir, error: e.message });
       }
@@ -258,7 +288,7 @@ export async function scanLibrary(folder, onProgress = () => {}) {
       if (entry.isDirectory()) await walk(p, depth + 1);
       else if (entry.isFile() && /\.zip$/i.test(entry.name)) {
         try {
-          songs.push(await readSong(p));
+          songs.push(await read(p));
         } catch (e) {
           errors.push({ path: p, error: e.message });
         }
@@ -269,18 +299,125 @@ export async function scanLibrary(folder, onProgress = () => {}) {
   await walk(folder, 0);
   return { songs, errors };
 }
+
+const pathKey = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+
+export function libraryFolders(input) {
+  const unique = new Map();
+  for (const folder of Array.isArray(input) ? input : [input]) {
+    if (typeof folder !== "string" || !path.isAbsolute(folder)) continue;
+    const full = path.resolve(folder);
+    if (!unique.has(pathKey(full))) unique.set(pathKey(full), full);
+  }
+  return [...unique.values()];
+}
+
+// Group copies before writing metadata so that the last scan never overwrites
+// other locations. A file covered by two roots is still only one physical copy.
+function groupCopies(copies) {
+  const groups = new Set();
+  const index = new Map();
+  for (const copy of copies) {
+    const { map } = copy;
+    const content = map.versions[0].hash || map.localFingerprint;
+    const keys = [map.id];
+    if (content) keys.push("content:" + content.toLowerCase());
+    const matches = new Set(keys.map((key) => index.get(key)).filter(Boolean));
+    let group = matches.values().next().value;
+    if (!group) {
+      group = { keys: new Set(), copies: [] };
+      groups.add(group);
+    }
+    for (const other of matches) {
+      if (group === other) continue;
+      for (const key of other.keys) {
+        index.set(key, group);
+        group.keys.add(key);
+      }
+      group.copies.push(...other.copies);
+      groups.delete(other);
+    }
+    for (const key of keys) {
+      index.set(key, group);
+      group.keys.add(key);
+    }
+    group.copies.push(copy);
+  }
+  return [...groups].map(({ copies }) => {
+    const primary = copies.find((c) => c.map.localType === "zip") || copies[0];
+    const ids = [...new Set(copies.map((c) => c.map.id))];
+    const id = ids.find((key) => !key.startsWith("local-")) || ids[0];
+    return {
+      ...primary.map,
+      id,
+      aliasIds: ids.filter((key) => key !== id),
+      localSources: copies.map(({ map, folders }) => ({
+        path: map.localPath,
+        type: map.localType,
+        folders,
+      })),
+    };
+  });
+}
+
+export async function scanLibraries(input, onProgress = () => {}) {
+  const folders = libraryFolders(input);
+  const copies = new Map(),
+    errors = [],
+    directories = [];
+  const read = async (location) =>
+    copies.get(pathKey(location))?.map || readSong(location);
+  for (const folder of folders) {
+    const directory = { folder, count: 0, errors: 0 };
+    directories.push(directory);
+    try {
+      const result = await scanLibrary(
+        folder,
+        (n) => onProgress(folder, n),
+        read,
+      );
+      directory.count = result.songs.length;
+      directory.errors = result.errors.length;
+      errors.push(...result.errors);
+      for (const map of result.songs) {
+        const key = pathKey(map.localPath);
+        if (!copies.has(key)) copies.set(key, { map, folders: [] });
+        copies.get(key).folders.push(folder);
+      }
+    } catch (e) {
+      directory.error = e.message;
+      errors.push({ path: folder, error: e.message });
+    }
+  }
+  const songs = groupCopies(copies.values());
+  return { songs, directories, errors, duplicates: copies.size - songs.length };
+}
 export async function extractSong(zipPath, output) {
   const zip = checkedZip(zipPath);
   if (await exists(output))
     throw new Error("目标文件夹已存在，为避免覆盖，请选择其他目录");
-  await fs.mkdir(output, { recursive: true });
-  for (const entry of zip.getEntries()) {
-    const target = path.resolve(output, entry.entryName.replaceAll("\\", "/"));
-    if (entry.isDirectory) await fs.mkdir(target, { recursive: true });
-    else {
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.writeFile(target, entry.getData(), { flag: "wx" });
+  // A failed extraction must never look like a finished song on retry.
+  const parent = path.dirname(output);
+  await fs.mkdir(parent, { recursive: true });
+  const staging = await fs.mkdtemp(path.join(parent, ".extract-"));
+  try {
+    for (const entry of zip.getEntries()) {
+      const target = path.resolve(
+        staging,
+        entry.entryName.replaceAll("\\", "/"),
+      );
+      if (entry.isDirectory) await fs.mkdir(target, { recursive: true });
+      else {
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, entry.getData(), { flag: "wx" });
+      }
     }
+    if (await exists(output))
+      throw new Error("目标文件夹已存在，为避免覆盖，请选择其他目录");
+    await fs.rename(staging, output);
+  } catch (error) {
+    await fs.rm(staging, { recursive: true, force: true });
+    throw error;
   }
 }
 export async function zipDirectory(folder, output) {

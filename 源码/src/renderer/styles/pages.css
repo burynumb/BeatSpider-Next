@@ -727,9 +727,22 @@
   color: #64775d;
   font-weight: 400;
 }
-.download-card > label:not(.check-label) {
+#downloadOptions label {
   font-size: 13px;
   color: #607855;
+}
+#downloadOptions select {
+  font-size: 14px;
+}
+#playlistDownloadDialog {
+  max-width: 480px;
+}
+#playlistDownloadDialog h2 {
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+#playlistDownloadDialog .button-group {
+  justify-content: flex-end;
 }
 .folder-picker {
   display: flex;
@@ -757,18 +770,10 @@
   width: 15px;
   height: 15px;
 }
-.download-card .check-label {
-  font-size: 13px !important;
-  align-items: flex-start;
-}
-.download-card .check-label input {
-  width: 14px;
-  height: 14px;
-  margin-top: 2px !important;
-}
-.download-card .field-hint {
+#downloadOptions .field-hint {
   font-size: 13px;
   margin: 9px 0 18px;
+  overflow-wrap: anywhere;
 }
 .download-card > .button {
   font-size: 13px;
@@ -807,7 +812,94 @@
   font-size: 17px;
   margin-bottom: 16px;
 }
-.library-stats,
+.library-directories .table-actions {
+  background: #fafcf9;
+}
+.library-directories .check-label {
+  font-size: 13px;
+  margin: 0;
+  min-width: 0;
+}
+#libraryFolders {
+  max-height: 220px;
+  overflow: auto;
+}
+#libraryFolders > p {
+  padding: 20px;
+}
+.library-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 22px;
+  padding: 11px 17px;
+  align-items: center;
+  font-size: 13px;
+}
+.library-folder + .library-folder {
+  border-top: 1px solid #edf1ea;
+}
+.library-folder label {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.library-folder svg {
+  color: #578368;
+  width: 16px;
+}
+.library-folder .text-button,
+#removeFolders {
+  font-size: 13px;
+  color: #9a5143;
+}
+.folder-warning,
+#libraryErrors {
+  color: #9c5b19;
+  overflow-wrap: anywhere;
+}
+#libraryErrors:empty {
+  display: none;
+}
+.library-summary {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  margin: 24px 0 14px;
+  font-size: 13px;
+}
+#libraryCount {
+  font-size: 15px;
+  margin-left: 6px;
+  color: #087961;
+}
+#librarySource {
+  width: min(40%, 360px);
+  padding: 8px 11px;
+  text-overflow: ellipsis;
+}
+#libraryTable .song-sources {
+  max-width: 190px;
+  min-width: 95px;
+}
+.song-sources button {
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.source-details {
+  margin-top: 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.source-details > div {
+  margin-top: 9px;
+  padding: 10px 12px;
+  background: #f6f9f6;
+  border-radius: 8px;
+}
+.source-details p {
+  margin-top: 4px;
+}
 .download-overview {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1158,9 +1250,16 @@ dialog::backdrop {
   backdrop-filter: blur(3px);
 }
 .dialog-close {
-  position: absolute;
-  right: 17px;
-  top: 9px;
+  position: sticky;
+  float: right;
+  top: 0;
+  margin: -15px -12px 0 0;
+  background: white;
+  border-radius: 50%;
+  height: 34px;
+  width: 34px;
+  line-height: 1;
+  z-index: 1;
   font-size: 25px;
   color: #637656;
 }
@@ -1317,12 +1416,8 @@ dialog::backdrop {
   font-size: 13px;
   color: #576e65;
 }
-.folder-picker > span:nth-child(2),
-#libraryPath {
+.folder-picker > span:nth-child(2) {
   white-space: normal;
-  overflow-wrap: anywhere;
-}
-.download-card .field-hint {
   overflow-wrap: anywhere;
 }
 .icon-button {

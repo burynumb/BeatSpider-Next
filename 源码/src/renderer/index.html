@@ -531,19 +531,28 @@
                   <small>首歌曲</small>
                 </h2>
                 <hr />
-                <label>保存到哪里？</label
-                ><button id="chooseOutput" class="folder-picker">
-                  <span data-icon="folder"></span><span id="outputPath"></span
-                  ><span data-icon="chevron"></span></button
-                ><label class="check-label"
-                  ><input
-                    type="checkbox"
-                    id="extractAfterDownload"
-                  />下载后解压为独立歌曲文件夹</label
-                >
-                <p class="field-hint" id="extractionHint">
-                  PC 玩家可勾选解压；Quest 玩家按所用工具的教程导入 ZIP。
-                </p>
+                <div id="resultsDownloadOptions">
+                  <div id="downloadOptions">
+                    <label for="chooseOutput">保存位置</label>
+                    <button id="chooseOutput" class="folder-picker">
+                      <span data-icon="folder"></span
+                      ><span id="outputPath"></span>
+                      <span data-icon="chevron"></span>
+                    </button>
+                    <label
+                      >保存方式
+                      <select
+                        id="downloadMode"
+                        aria-describedby="extractionHint"
+                      >
+                        <option value="zip">只保存 ZIP</option>
+                        <option value="both">保留 ZIP 并解压</option>
+                        <option value="folder">只解压，不保存 ZIP</option>
+                      </select>
+                    </label>
+                    <p class="field-hint" id="extractionHint"></p>
+                  </div>
+                </div>
                 <button
                   class="button primary full"
                   id="downloadSelected"
@@ -575,33 +584,52 @@
             <div>
               <div class="eyebrow">你的歌曲，都在这里</div>
               <h1>本地曲库</h1>
-              <p>读取 ZIP 歌曲包和解压后的歌曲文件夹。扫描不会移动原文件。</p>
+              <p>
+                统一扫描 ZIP
+                和已解压歌曲。重复歌曲只显示一次，点击歌名可查看所有来源。
+              </p>
             </div>
             <div class="button-group">
-              <button class="button secondary" id="chooseLibrary">
-                <span data-icon="folder"></span>选择歌曲目录</button
-              ><button class="button primary" id="refreshLibrary">
+              <button class="button secondary" id="refreshLibrary">
                 <span data-icon="refresh"></span>重新扫描
+              </button>
+              <button class="button primary" id="chooseLibrary">
+                <span data-icon="folder"></span>添加文件夹
               </button>
             </div>
           </div>
-          <div class="notice subtle">
-            <span data-icon="folder"></span
-            ><span id="libraryPath">正在读取目录…</span>
+          <div class="table-card library-directories">
+            <div class="table-actions">
+              <label class="check-label">
+                <input
+                  type="checkbox"
+                  id="selectAllFolders"
+                  aria-label="全选曲库目录"
+                />
+                <strong id="folderCount">曲库目录</strong>
+              </label>
+              <span class="muted">自动保存，移除目录不会删除文件</span>
+              <button
+                id="removeFolders"
+                class="text-button push-right"
+                disabled
+              >
+                移除所选
+              </button>
+            </div>
+            <div id="libraryFolders"></div>
           </div>
-          <div class="library-stats">
-            <div class="stat-card">
-              <span>曲库歌曲</span
-              ><strong id="libraryCount">0<small>首</small></strong>
-            </div>
-            <div class="stat-card">
-              <span>本地可用</span
-              ><strong>离线使用<small>无需联网</small></strong>
-            </div>
-            <div class="stat-card">
-              <span>导入方式</span
-              ><strong>ZIP / 文件夹<small>自动识别</small></strong>
-            </div>
+          <p id="libraryErrors" class="field-hint" role="status"></p>
+          <div class="library-summary">
+            <h2>全部歌曲 <span id="libraryCount">0 首</span></h2>
+            <span id="libraryDuplicates" class="muted"></span>
+            <select
+              id="librarySource"
+              class="push-right"
+              aria-label="按来源目录筛选"
+            >
+              <option value="">全部来源目录</option>
+            </select>
           </div>
           <div class="table-card">
             <div class="table-actions">
@@ -613,7 +641,7 @@
               ><input
                 id="librarySearch"
                 class="compact-search"
-                placeholder="搜索本地歌名、歌手或谱师"
+                placeholder="搜索歌名、谱师或目录"
                 aria-label="搜索本地歌曲"
               /><span id="librarySelection" class="muted">已选 0 首</span
               ><button
@@ -629,7 +657,6 @@
             </div>
             <div id="libraryTable"></div>
           </div>
-          <p id="libraryErrors" class="field-hint"></p>
         </section>
         <section class="page hidden" id="page-downloads">
           <div class="page-heading">
@@ -640,9 +667,14 @@
                 点击“重试失败项”可重新尝试所有失败任务。退出后，未完成的任务会保留。
               </p>
             </div>
-            <button class="button secondary" id="openDownloads">
-              <span data-icon="folder"></span>打开下载文件夹
-            </button>
+            <div class="button-group">
+              <button class="button secondary hidden" id="openExtracted">
+                <span data-icon="folder"></span>打开解压目录
+              </button>
+              <button class="button secondary" id="openDownloads">
+                <span data-icon="folder"></span>打开下载文件夹
+              </button>
+            </div>
           </div>
           <div class="download-overview" id="downloadOverview"></div>
           <div class="table-card">
@@ -676,11 +708,16 @@
             <div>
               <div class="eyebrow">把喜欢的歌，收在一起</div>
               <h1>我的歌单</h1>
-              <p>从搜索结果或本地曲库添加歌曲，再调整顺序、导出 .bplist。</p>
+              <p>直接导入 .bplist 或 JSON 歌单，也可以将曲目合并到当前歌单。</p>
             </div>
-            <button class="button secondary" id="importPlaylist">
-              <span data-icon="import"></span>合并已有歌单
-            </button>
+            <div class="button-group">
+              <button class="button secondary" id="mergePlaylist">
+                合并已有歌单
+              </button>
+              <button class="button primary" id="importPlaylist">
+                <span data-icon="import"></span>导入歌单
+              </button>
+            </div>
           </div>
           <div
             id="playlistNotice"
@@ -710,14 +747,21 @@
                 <span data-icon="list"></span>保存为 .bplist 歌单
               </button>
               <p class="field-hint">
-                歌单保存歌曲索引，不包含音频文件。把它导入新版后，可以下载其中的歌曲。
+                歌单只保存歌曲索引。需要歌曲文件时，点击“下载歌单”选择保存方式。
               </p>
             </div>
             <div class="table-card">
               <div class="table-actions">
-                <strong id="playlistCount">0 首歌曲</strong
-                ><button class="text-button push-right" data-page="discover">
+                <strong id="playlistCount">0 首歌曲</strong>
+                <button class="text-button push-right" data-page="discover">
                   继续找歌 ↗
+                </button>
+                <button
+                  class="button secondary small"
+                  id="downloadPlaylist"
+                  disabled
+                >
+                  <span data-icon="download"></span>下载歌单
                 </button>
               </div>
               <div id="playlistTable"></div>
@@ -746,13 +790,13 @@
                   </button>
                 </div></label
               ><label
-                >本地歌曲目录
+                >本地曲库目录
                 <div class="path-control">
                   <input id="settingLibrary" readonly /><button
                     class="button secondary small"
-                    data-pick-setting="library"
+                    data-page="library"
                   >
-                    选择文件夹
+                    管理目录
                   </button>
                 </div></label
               ><label
@@ -781,11 +825,8 @@
                     <option value="8">8 首</option>
                   </select></label
                 ><label
-                  >下载完成后<select id="settingExtract">
-                    <option value="false">保留 ZIP</option>
-                    <option value="true">保留 ZIP 并解压</option>
-                  </select></label
-                >
+                  >默认保存方式<select id="settingExtract"></select
+                ></label>
               </div>
               <label
                 >歌曲文件命名<input
@@ -877,7 +918,8 @@
               <span class="platform-icon" data-icon="monitor"></span>
               <h2>我用 PC 玩</h2>
               <p>
-                勾选“下载后解压”，保存位置会显示在勾选项下方。默认解压到新版的“歌曲/已解压”；自定义下载位置时，解压到该位置下的“已解压”文件夹。完成后，将每首歌的独立文件夹放入游戏的
+                保存方式选“只解压，不保存 ZIP”或“保留 ZIP
+                并解压”。默认解压到新版的“歌曲/已解压”，自定义下载位置时会解压到该位置下的“已解压”文件夹。完成后，将每首歌的独立文件夹放入游戏的
                 <code>Beat Saber_Data/CustomLevels</code>
                 目录。具体版本与自定义歌曲支持请按 PC 教程操作。
               </p>
@@ -961,6 +1003,23 @@
       </footer>
     </div>
     <div id="toast" role="status" class="toast hidden"></div>
+    <dialog id="playlistDownloadDialog" aria-labelledby="playlistDownloadTitle">
+      <h2 id="playlistDownloadTitle">下载歌单</h2>
+      <div id="playlistDownloadOptions"></div>
+      <p
+        class="notice error hidden"
+        id="playlistDownloadError"
+        role="alert"
+      ></p>
+      <div class="button-group">
+        <button class="button secondary" id="cancelPlaylistDownload">
+          取消
+        </button>
+        <button class="button primary" id="confirmPlaylistDownload">
+          下载全部歌曲
+        </button>
+      </div>
+    </dialog>
     <dialog id="detailDialog" aria-label="歌曲详情">
       <button class="dialog-close" id="closeDetails" aria-label="关闭详情">
         ×
