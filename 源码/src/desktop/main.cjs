@@ -50,6 +50,11 @@ async function pick(args = {}) {
             : "歌单",
     );
     await fs.mkdir(folder, { recursive: true });
+    let playlistName = "我的歌单";
+    if (args.playlistTitle) {
+      const { safeName } = await import("../core/library.mjs");
+      playlistName = safeName(args.playlistTitle);
+    }
     const result = await dialog.showSaveDialog(win, {
       title: args.title || "保存文件",
       defaultPath:
@@ -62,7 +67,7 @@ async function pick(args = {}) {
               ? "歌曲数据缓存.json"
               : args.kind === "zip"
                 ? "我的曲包.zip"
-                : "我的歌单.bplist",
+                : playlistName + ".bplist",
         ),
       filters: [
         {
@@ -140,10 +145,37 @@ async function dispatch(method, args = {}) {
       return engine.controlQueue(args.action);
     case "settings":
       return engine.saveSettings(args);
+    case "listPlaylists":
+      return engine.listPlaylists();
+    case "addToPlaylist":
+      return engine.addToPlaylist(args);
+    case "movePlaylistSongs":
+      return engine.movePlaylistSongs(args);
     case "importPlaylist":
       return engine.importPlaylist(args.file);
+    case "savePlaylist":
+      return engine.savePlaylist(args);
+    case "renamePlaylist":
+      return engine.renamePlaylist(args);
+    case "deletePlaylist": {
+      const result = await dialog.showMessageBox(win, {
+        type: "warning",
+        title: "删除歌单",
+        message: `将《${path.basename(args.file)}》移到回收站？`,
+        detail:
+          `${args.file}\n\n只移除这个歌单文件，歌曲和其他歌单都会保留。` +
+          (args.dirty ? "\n未保存的修改将保留在当前草稿中。" : ""),
+        buttons: ["取消", "移到回收站"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (result.response !== 1) return false;
+      return engine.deletePlaylist(args, (file) => shell.trashItem(file));
+    }
     case "exportPlaylist":
-      return engine.exportPlaylist(args.ids, args.file, args.details);
+      return engine.trackPlaylistWrite(
+        await engine.exportPlaylist(args.ids, args.file, args.details),
+      );
     case "configLoad":
       return engine.loadConfig(args.file);
     case "configSave":
@@ -165,7 +197,7 @@ async function dispatch(method, args = {}) {
     case "openFolder": {
       const job = engine.queue.find((j) => j.id === args.extractionJob);
       const p = job?.extract
-        ? engine.extractionPath(job.output)
+        ? engine.jobExtractionPath(job)
         : args.path || engine.settings.output;
       await fs.access(p);
       return shell.openPath(p);

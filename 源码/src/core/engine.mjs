@@ -24,6 +24,22 @@ import {
   extractSong,
   zipDirectory,
 } from "./library.mjs";
+import {
+  appendToPlaylist,
+  createPlaylist,
+  inPlaylistFolder,
+  isPlaylistFile,
+  movePlaylistSelection,
+  playlistDocument,
+  playlistFolders,
+  readCurrentPlaylist,
+  readLocalJSON,
+  readPlaylist,
+  renamePlaylistFile,
+  rowsOf,
+  savePlaylistFile,
+  scanPlaylists,
+} from "./playlists.mjs";
 
 const API = "https://api.beatsaver.com";
 async function availableSource(map, type) {
@@ -59,10 +75,6 @@ const readJSON = async (file, fallback) =>
     .readFile(file, "utf8")
     .then((t) => JSON.parse(t.replace(/^\uFEFF/, "")))
     .catch(() => fallback);
-const rowsOf = (value) =>
-  Array.isArray(value)
-    ? value
-    : value?.docs || value?.maps || value?.data || [];
 const allowedCdn = (url) => {
   try {
     const u = new URL(url);
@@ -80,6 +92,9 @@ export class Engine extends EventEmitter {
     super();
     this.root = root;
     this.dataDir = dataDir;
+    this.defaultPlaylistFolder = path.resolve(dataDir, "歌单");
+    this.playlistHistory = path.join(dataDir, "设置", "playlist-files.json");
+    this.playlistVersions = new Map();
     this.fetcher = fetcher;
     this.maps = new Map();
     this.library = [];
@@ -115,6 +130,13 @@ export class Engine extends EventEmitter {
       this.settings.libraryFolders ?? this.settings.library,
     );
     this.settings.library = this.settings.libraryFolders[0] || "";
+    this.settings.playlistFolders = playlistFolders(
+      this.settings.playlistFolders,
+      this.defaultPlaylistFolder,
+    );
+    this.playlistFiles = libraryFolders(
+      await readJSON(this.playlistHistory, []),
+    ).filter(isPlaylistFile);
     await fs.mkdir(this.settings.output, { recursive: true });
     const saved = await readJSON(
       path.join(this.dataDir, "任务", "queue.json"),
@@ -145,17 +167,29 @@ export class Engine extends EventEmitter {
       path.join(this.dataDir, "设置", "last-config.json"),
       null,
     );
+    if (this.lastConfig?.source === "playlist")
+      await this.rememberPlaylist(String(this.lastConfig.input || "").trim());
     return this.snapshot();
   }
-  extractionPath(output = this.settings.output) {
+  extractionPath(
+    output = this.settings.output,
+    keepZip = this.settings.keepZip,
+  ) {
+    if (keepZip === false) return output;
     return path.resolve(output) === path.resolve(this.root, "歌曲", "下载")
       ? path.join(this.root, "歌曲", "已解压")
       : path.join(output, "已解压");
+  }
+  jobExtractionPath(job) {
+    // Older folder-only jobs may have finished in a separate extraction folder.
+    if (job.keepZip === false && job.result) return path.dirname(job.result);
+    return this.extractionPath(job.output, job.keepZip ?? true);
   }
   snapshot() {
     return {
       settings: this.settings,
       extractionPath: this.extractionPath(),
+      zipExtractionPath: this.extractionPath(this.settings.output, true),
       queue: this.queue,
       logs: this.logs.slice(-200),
       paused: this.paused,
@@ -193,6 +227,11 @@ export class Engine extends EventEmitter {
   }
   async saveSettings(input) {
     const next = { ...this.settings, ...input };
+    if ("playlistFolders" in input)
+      next.playlistFolders = playlistFolders(
+        input.playlistFolders,
+        this.defaultPlaylistFolder,
+      );
     if ("libraryFolders" in input || "library" in input) {
       next.libraryFolders = libraryFolders(
         input.libraryFolders ?? input.library,
@@ -484,13 +523,7 @@ export class Engine extends EventEmitter {
     return u.toString();
   }
   async refsFromInput(input) {
-    if (await exists(input)) {
-      const s = await fs.stat(input);
-      if (s.size > 50 * 1024 * 1024) throw new Error("歌单文件过大");
-      return JSON.parse(
-        (await fs.readFile(input, "utf8")).replace(/^\uFEFF/, ""),
-      );
-    }
+    if (await exists(input)) return (await readLocalJSON(input)).data;
     if (/^https:\/\//i.test(input)) {
       const bytes = await this.request(input, { limit: 50 * 1024 * 1024 });
       const text = bytes.toString("utf8");
@@ -517,23 +550,66 @@ export class Engine extends EventEmitter {
       "歌单文件不存在，请点击“选择文件”，或粘贴 https:// 歌单链接",
     );
   }
+  async listPlaylists() {
+    const result = await scanPlaylists(
+      this.defaultPlaylistFolder,
+      this.settings.playlistFolders,
+      this.playlistFiles,
+    );
+    this.playlistVersions = new Map(
+      result.playlists.map(({ file, modified }) => [file, modified]),
+    );
+    return result;
+  }
+  async rememberPlaylist(file, previous) {
+    if (!previous && !isPlaylistFile(file)) return;
+    const tracked = this.playlistFiles.filter((item) => item !== previous);
+    // Opening a file from a listed folder should not pin it after folder removal.
+    if (
+      file &&
+      !inPlaylistFolder(file, [
+        this.defaultPlaylistFolder,
+        ...this.settings.playlistFolders,
+      ])
+    )
+      tracked.push(file);
+    const files = libraryFolders(tracked);
+    const updateConfig =
+      previous &&
+      this.lastConfig?.source === "playlist" &&
+      this.lastConfig.input?.trim() === previous;
+    if (
+      !updateConfig &&
+      files.length === this.playlistFiles.length &&
+      files.every((item, i) => item === this.playlistFiles[i])
+    )
+      return;
+    this.playlistFiles = files;
+    if (updateConfig) this.lastConfig.input = file;
+    const config = updateConfig && this.lastConfig;
+    this.persistTail = this.persistTail
+      .catch(() => {})
+      .then(async () => {
+        await atomicJSON(this.playlistHistory, files);
+        if (config)
+          await atomicJSON(
+            path.join(this.dataDir, "设置", "last-config.json"),
+            config,
+          );
+      })
+      .catch(() =>
+        this.log("无法保存歌单记录，重新启动后需再次导入", "warning"),
+      );
+    await this.persistTail;
+  }
   async importPlaylist(file) {
-    if (!path.isAbsolute(file) || !/\.(bplist|json)$/i.test(file))
-      throw new Error("请选择本地 .bplist 或 JSON 歌单文件");
-    let data;
-    try {
-      data = await this.refsFromInput(file);
-    } catch (error) {
-      if (error instanceof SyntaxError)
-        throw new Error("歌单格式有误，无法读取 JSON，请检查文件");
-      throw error;
-    }
-    const entries = data?.songs ?? rowsOf(data);
-    if (!Array.isArray(entries) || !entries.length)
-      throw new Error("歌单中没有歌曲，请检查文件");
-    if (entries.length > 10000)
-      throw new Error("歌单超过 10000 首，请拆分后再导入");
-
+    const playlist = await readPlaylist(file);
+    this.playlistVersions.set(file, playlist.modified);
+    this.matchPlaylistSongs(playlist);
+    await this.rememberPlaylist(file);
+    return playlist;
+  }
+  matchPlaylistSongs(playlist) {
     // Opening a local playlist works offline and leaves search results unchanged.
     const byHash = new Map(),
       byId = new Map(this.maps);
@@ -542,51 +618,78 @@ export class Engine extends EventEmitter {
       if (hash) byHash.set(hash.toLowerCase(), map);
       for (const alias of map.aliasIds || []) byId.set(alias, map);
     }
-    const text = (s) => (typeof s === "string" ? s.trim() : "");
-    const songs = [];
-    let invalid = 0;
-    for (const entry of entries) {
-      const raw = typeof entry === "string" ? entry : entry?.key || entry?.id;
-      const key = text(raw)
-        .toLowerCase()
-        .replace(/^!bsr\s+/, "")
-        .replace(
-          /^https:\/\/(?:www\.)?beatsaver\.com\/maps\/([a-f0-9]+)(?:[/?#].*)?$/,
-          "$1",
-        );
-      const id = /^[a-f0-9]{1,8}$/.test(key) ? key : "";
-      const value = text(entry?.hash || key).toLowerCase();
-      const hash = /^[a-f0-9]{40}$/.test(value) ? value : "";
-      if (!id && !hash) {
-        invalid++;
-        continue;
-      }
-      const cached = hash ? byHash.get(hash) : byId.get(id);
-      if (cached) {
-        songs.push(this.publicMap(cached));
-        continue;
-      }
-      songs.push({
-        id: id || "local-" + hash,
-        hash: hash || null,
-        name:
-          text(entry.songName) ||
-          text(entry.name) ||
-          (id ? "歌曲 " + id : "歌曲 " + hash.slice(0, 10)),
-        mapper: text(entry.levelAuthorName) || text(entry.mapper) || "未知谱师",
-        imported: true,
-      });
+    for (const [index, song] of playlist.songs.entries()) {
+      const cached = song.hash ? byHash.get(song.hash) : byId.get(song.id);
+      if (cached) playlist.songs[index] = this.publicMap(cached);
     }
-    if (!songs.length)
-      throw new Error("没有可导入的歌曲，请检查歌曲 ID 或 40 位 Hash");
-    return {
-      title:
-        text(data.playlistTitle) || text(data.title) || path.parse(file).name,
-      author: text(data.playlistAuthor) || text(data.author),
-      description: text(data.playlistDescription) || text(data.description),
-      songs,
-      invalid,
+  }
+  async currentPlaylist({ file, modified }) {
+    if (
+      !this.playlistVersions.has(file) ||
+      this.playlistVersions.get(file) !== modified
+    )
+      throw new Error(
+        "歌单已变化，请重新打开。若要保留当前修改，可先另存为副本。",
+      );
+    return readCurrentPlaylist(file, modified);
+  }
+  async trackPlaylistWrite(result) {
+    const modified = (await fs.stat(result.file)).mtimeMs;
+    this.playlistVersions.set(result.file, modified);
+    return { ...result, modified };
+  }
+  async savePlaylist(args) {
+    const original = await this.currentPlaylist(args);
+    this.matchPlaylistSongs(original);
+    return this.trackPlaylistWrite(
+      await savePlaylistFile(args.file, original, args.songs, args.details),
+    );
+  }
+  async movePlaylistSongs({ source, target, songs }) {
+    if (!Array.isArray(songs) || !songs.length)
+      throw new Error("请先勾选要移动的歌曲");
+    if (
+      source.file &&
+      target.file &&
+      libraryFolders([source.file, target.file]).length === 1
+    )
+      throw new Error("请选择其他歌单");
+    const open = async (ref) => {
+      const playlist = await this.currentPlaylist(ref);
+      this.matchPlaylistSongs(playlist);
+      return { ...playlist, file: ref.file };
     };
+    const from = source.file ? await open(source) : null;
+    const to = target.file ? await open(target) : { title: target.title };
+    const result = await movePlaylistSelection(
+      this.defaultPlaylistFolder,
+      from,
+      to,
+      songs,
+    );
+    if (!result.moved.length) return result;
+    await this.trackPlaylistWrite(result);
+    const updated =
+      from && (await this.trackPlaylistWrite({ file: from.file }));
+    return { ...result, sourceModified: updated?.modified ?? null };
+  }
+  async renamePlaylist(args) {
+    const original = await this.currentPlaylist(args);
+    const result = await renamePlaylistFile(args.file, original, args.title);
+    this.playlistVersions.delete(args.file);
+    await this.rememberPlaylist(result.file, args.file);
+    return this.trackPlaylistWrite(result);
+  }
+  async deletePlaylist(args, trashItem) {
+    await this.currentPlaylist(args);
+    try {
+      await trashItem(args.file);
+    } catch {
+      throw new Error("无法将歌单移到回收站，请检查文件占用情况和目录权限。");
+    }
+    this.playlistVersions.delete(args.file);
+    await this.rememberPlaylist("", args.file);
+    return true;
   }
   async search(config) {
     if (this.searchController) throw new Error("已有搜索正在进行，请先停止");
@@ -771,6 +874,8 @@ export class Engine extends EventEmitter {
         path.join(this.dataDir, "设置", "last-config.json"),
         this.lastConfig,
       );
+      if (source === "playlist")
+        await this.rememberPlaylist(String(config.input || "").trim());
       this.log(
         `${signal.aborted ? "搜索已停止" : "搜索完成"}：读取 ${scanned} 首，符合 ${matched.length} 首${warnings.length ? "，部分歌曲读取失败" : ""}`,
       );
@@ -984,7 +1089,7 @@ export class Engine extends EventEmitter {
     const map = job.map,
       name = fileName(map, job.naming),
       target = path.join(job.output, name + ".zip");
-    const extractionRoot = this.extractionPath(job.output);
+    const extractionRoot = this.jobExtractionPath(job);
     const extracted = path.join(extractionRoot, name);
     const folderOnly = job.keepZip === false;
     // An interrupted task can leave a partial package even after publishing its folder.
@@ -1123,7 +1228,7 @@ export class Engine extends EventEmitter {
     void this.pump();
     return this.snapshot();
   }
-  async exportPlaylist(ids, file, details = {}) {
+  async playlistEntries(ids) {
     if (!ids.length) throw new Error("请先选择要导出的歌曲");
     const songs = ids.map((ref) => this.playlistMap(ref));
     if (songs.some((m) => !m))
@@ -1140,21 +1245,34 @@ export class Engine extends EventEmitter {
     );
     if (missing.length)
       throw new Error(
-        "部分本地歌曲缺少标准 Hash，请先搜索相同歌曲补全在线信息，再导出歌单",
+        "部分本地歌曲缺少标准 Hash。可以先加入当前草稿，补全在线信息后再保存歌单。",
       );
-    const playlist = {
-      playlistTitle: details.title || "我的 BeatSpider 歌单",
-      playlistAuthor: details.author || "BeatSpider Next",
-      playlistDescription: details.description || "",
-      songs: songs.map((m) => ({
-        key: m.id.startsWith("local-") ? undefined : m.id,
-        hash: versionOf(m).hash.toUpperCase(),
-        songName: m.metadata?.songName || m.name,
-        levelAuthorName: m.metadata?.levelAuthorName || "",
-      })),
-      customData: { syncURL: "" },
-    };
+    return songs.map((m) => ({
+      key: m.id.startsWith("local-") ? undefined : m.id,
+      hash: versionOf(m).hash.toUpperCase(),
+      songName: m.metadata?.songName || m.name,
+      levelAuthorName: m.metadata?.levelAuthorName || "",
+    }));
+  }
+  async addToPlaylist({ ids, file, title, modified }) {
+    if (
+      file &&
+      (!this.playlistVersions?.has(file) ||
+        this.playlistVersions.get(file) !== modified)
+    )
+      throw new Error("歌单列表已变化，请重新选择歌单");
+    const entries = await this.playlistEntries(ids);
+    const result = file
+      ? await appendToPlaylist(file, modified, entries)
+      : await createPlaylist(this.defaultPlaylistFolder, title, entries);
+    this.log(`已向《${result.title}》加入 ${result.added} 首歌曲`);
+    return this.trackPlaylistWrite(result);
+  }
+  async exportPlaylist(ids, file, details = {}) {
+    const songs = await this.playlistEntries(ids);
+    const playlist = playlistDocument(songs, details);
     await fs.writeFile(file, JSON.stringify(playlist, null, 2), "utf8");
+    await this.rememberPlaylist(file);
     this.log(`已导出歌单：${songs.length} 首`);
     return { file, count: songs.length };
   }

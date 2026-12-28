@@ -1,10 +1,15 @@
 import { mountIcons, icon } from "./modules/icons.js";
+import { initializePlaylistPicker } from "./modules/playlist-picker.js";
+import { newPlaylistSongs } from "../core/playlist-songs.mjs";
 import {
   escapeHTML as h,
   songsHTML,
   foldersHTML,
   sourceFolders,
   queueHTML,
+  filterPlaylists,
+  playlistListHTML,
+  playlistFoldersHTML,
   playlistHTML,
   detailsHTML,
   emptyHTML,
@@ -29,6 +34,12 @@ const model = {
   library: [],
   directories: [],
   playlist: [],
+  playlistSelected: new Set(),
+  playlistFile: "",
+  playlistModified: null,
+  playlistDirty: false,
+  catalog: [],
+  catalogRequest: 0,
   selected: new Set(),
   librarySelected: new Set(),
   tablePages: { results: 0, library: 0 },
@@ -115,7 +126,10 @@ function goPage(page) {
     settings: "设置与工具",
     help: "使用指南",
   }[page];
-  if (page === "playlist") renderPlaylist();
+  if (page === "playlist") {
+    renderPlaylist();
+    if (!$("refreshPlaylists").disabled) void refreshPlaylists();
+  }
   if (page === "settings") syncSettings();
   if (page === "downloads") renderQueue();
   window.scrollTo({ top: 0, behavior: "instant" });
@@ -443,12 +457,84 @@ function lastExtraction() {
       job.extract && job.result && ["done", "skipped"].includes(job.status),
   );
 }
-function saveWorkingPlaylist() {
+function renderPlaylistList() {
+  const query = $("playlistSearch").value.trim().toLowerCase();
+  const matches = filterPlaylists(model.catalog, query);
+  $("playlistTotal").textContent = query
+    ? `${matches.length} / ${model.catalog.length}`
+    : model.catalog.length;
+  $("playlistList").innerHTML = matches.length
+    ? playlistListHTML(matches, model.playlistFile)
+    : query
+      ? "<p>没有匹配的歌单，试试其他关键词。</p>"
+      : "<p>还没有已保存的歌单。可以添加歌单文件夹，或将右侧的草稿保存为 .bplist。</p>";
+}
+async function refreshPlaylists() {
+  const request = ++model.catalogRequest;
+  $("refreshPlaylists").disabled = true;
+  $("playlistList").setAttribute("aria-busy", "true");
+  $("playlistWarnings").textContent = "";
+  $("playlistWarnings").title = "";
+  try {
+    const result = await api("listPlaylists");
+    if (request !== model.catalogRequest) return;
+    const { playlists, folders, defaultFolder, warnings } = result;
+    model.catalog = playlists;
+    // Drafts saved by previous releases did not record a file timestamp.
+    if (model.playlistFile && model.playlistModified == null) {
+      const current = playlists.find((p) => p.file === model.playlistFile);
+      if (current) {
+        model.playlistModified = current.modified;
+        saveWorkingPlaylist(model.playlistDirty);
+      }
+    }
+    $("playlistFolderCount").textContent = `歌单目录（${folders.length + 1}）`;
+    $("playlistFolders").innerHTML = playlistFoldersHTML(
+      defaultFolder,
+      folders,
+    );
+    if (warnings.length) {
+      $("playlistWarnings").textContent =
+        `${warnings.length} 项未能读取 · ${warnings[0]}`;
+      $("playlistWarnings").title = warnings.join("\n");
+    }
+    renderPlaylistList();
+  } catch (error) {
+    if (request === model.catalogRequest)
+      $("playlistWarnings").textContent = "歌单列表刷新失败：" + error.message;
+  } finally {
+    if (request === model.catalogRequest) {
+      $("refreshPlaylists").disabled = false;
+      $("playlistList").removeAttribute("aria-busy");
+    }
+  }
+}
+function renderPlaylistState() {
+  const filename = model.playlistFile.split(/[\\/]/).at(-1);
+  $("playlistState").textContent = model.playlistDirty
+    ? `未保存${filename ? " · " + filename : "的草稿"}`
+    : filename || "当前草稿";
+  $("playlistState").title = model.playlistFile;
+  for (const id of ["renamePlaylist", "deletePlaylist", "savePlaylistAs"]) {
+    $(id).classList.toggle("hidden", !filename);
+    $(id).disabled = model.busy;
+  }
+  $("savePlaylist").textContent = filename ? "保存" : "保存为 .bplist";
+  $("savePlaylist").disabled =
+    model.busy || (filename ? !model.playlistDirty : !model.playlist.length);
+  $("savePlaylistAs").disabled = model.busy || !model.playlist.length;
+}
+function saveWorkingPlaylist(dirty = true) {
+  model.playlistDirty = dirty;
+  renderPlaylistState();
   const save = (songs) =>
     localStorage.setItem(
       "working-playlist",
       JSON.stringify({
         songs,
+        file: model.playlistFile,
+        modified: model.playlistModified,
+        dirty,
         title: $("playlistTitle").value,
         author: $("playlistAuthor").value,
         description: $("playlistDescription").value,
@@ -469,54 +555,136 @@ function saveWorkingPlaylist() {
     }
   }
 }
-function renderPlaylist() {
-  $("playlistTable").innerHTML = playlistHTML(model.playlist);
-  $("playlistCount").textContent = model.playlist.length + " 首歌曲";
-  $("savePlaylist").disabled = !model.playlist.length;
-  $("downloadPlaylist").disabled = !model.playlist.length || model.busy;
+function selectedPlaylistSongs() {
+  return model.playlist.filter((song) => model.playlistSelected.has(song.id));
 }
-function addToPlaylist(ids) {
-  return addSongsToPlaylist(ids.map(lookup).filter(Boolean));
+function updatePlaylistSelection() {
+  const total = model.playlist.length;
+  const count = model.playlistSelected.size;
+  const all = $("selectAllPlaylist");
+  all.disabled = !total || model.busy;
+  all.checked = total > 0 && count === total;
+  all.indeterminate = count > 0 && count < total;
+  $("playlistCount").textContent = total + " 首歌曲";
+  $("playlistCount").classList.toggle("hidden", count > 0);
+  $("findMoreSongs").classList.toggle("hidden", count > 0);
+  $("playlistSelection").textContent = `已选 ${count} / ${total} 首`;
+  $("playlistSelection").classList.toggle("hidden", !count);
+  for (const id of ["removePlaylistSelected", "movePlaylistSelected"]) {
+    $(id).classList.toggle("hidden", !count);
+    $(id).disabled = !count || model.busy;
+  }
+  $("downloadPlaylist").disabled = !total || model.busy;
+  $("playlistDownloadLabel").textContent = count ? "下载已选" : "下载歌单";
+}
+function renderPlaylist() {
+  renderPlaylistState();
+  $("playlistTable").innerHTML = playlistHTML(
+    model.playlist,
+    model.playlistSelected,
+  );
+  updatePlaylistSelection();
 }
 function appendSongs(songs) {
-  const ids = new Set(model.playlist.map((song) => song.id));
-  const hashes = new Set(
-    model.playlist.map((song) => song.hash?.toLowerCase()),
-  );
-  const before = model.playlist.length;
-  for (const song of songs) {
-    const hash = song.hash?.toLowerCase();
-    if (ids.has(song.id) || (hash && hashes.has(hash))) continue;
-    ids.add(song.id);
-    if (hash) hashes.add(hash);
-    model.playlist.push(song);
-  }
-  return model.playlist.length - before;
+  const additions = newPlaylistSongs(model.playlist, songs);
+  model.playlist.push(...additions);
+  return additions.length;
 }
-function addSongsToPlaylist(songs) {
-  const added = appendSongs(songs);
-  if (!added) {
-    toast(songs.length ? "这些歌曲已在歌单中" : "请先勾选歌曲");
-    return 0;
+function loadPlaylist(playlist, file) {
+  model.playlist = [];
+  model.playlistSelected.clear();
+  model.playlistFile = file;
+  model.playlistModified = playlist.modified;
+  $("playlistTitle").value = playlist.title;
+  $("playlistAuthor").value = playlist.author;
+  $("playlistDescription").value = playlist.description;
+  $("playlistNotice").classList.add("hidden");
+  return appendSongs(playlist.songs);
+}
+const choosePlaylist = initializePlaylistPicker({
+  on,
+  api,
+  add: addSongsToPlaylist,
+  move: movePlaylistSongs,
+});
+function addToPlaylist(selected, source) {
+  if ($("playlistEditor").inert) throw new Error("请等待当前歌单操作完成");
+  const byId = new Map(source.map((song) => [song.id, song]));
+  const songs = [...selected].map((id) => byId.get(id)).filter(Boolean);
+  if (!songs.length) throw new Error("请先勾选歌曲");
+  const draft = {
+    file: "",
+    title: "当前草稿",
+    author: $("playlistTitle").value || "未命名歌单",
+    count: model.playlist.length,
+  };
+  return choosePlaylist(songs, {
+    draft,
+    currentFile: model.playlistFile,
+    dirty: model.playlistDirty,
+  });
+}
+async function addSongsToPlaylist(songs, target) {
+  let added;
+  if (target.file === "") {
+    added = appendSongs(songs);
+    if (added) saveWorkingPlaylist();
+  } else {
+    const result = await api("addToPlaylist", {
+      ids: songs.map(({ id, hash, name, mapper }) => ({
+        id,
+        hash,
+        name,
+        mapper,
+      })),
+      file: target.file,
+      modified: target.modified,
+      title: target.title,
+    });
+    added = result.added;
+    // Keep unrelated work intact, including drafts that have not been exported.
+    if (!model.playlistDirty) {
+      try {
+        loadPlaylist(
+          await api("importPlaylist", { file: result.file }),
+          result.file,
+        );
+        saveWorkingPlaylist(false);
+      } catch (error) {
+        toast("歌单已保存，重新打开失败：" + error.message, true);
+        return;
+      }
+    } else if (model.playlistFile === result.file && added) {
+      if (model.playlistModified === target.modified)
+        model.playlistModified = result.modified;
+      appendSongs(songs);
+      saveWorkingPlaylist();
+    }
+    $("playlistSearch").value = "";
   }
   renderPlaylist();
-  saveWorkingPlaylist();
-  toast(`已加入 ${added} 首歌曲，可在“我的歌单”调整顺序和导出`);
-  return added;
+  const skipped = songs.length - added;
+  toast(
+    added
+      ? `已向《${target.title}》加入 ${added} 首歌曲${skipped ? "，跳过 " + skipped + " 首重复歌曲" : ""}`
+      : `所选歌曲已在《${target.title}》中`,
+  );
 }
 function downloadOptions(mode) {
   return { extract: mode !== "zip", keepZip: mode !== "folder" };
 }
 function updateDownloadHint() {
-  const path = model.snapshot?.extractionPath;
   const mode = $("downloadMode").value;
+  const path =
+    mode === "folder"
+      ? model.snapshot.settings.output
+      : model.snapshot.zipExtractionPath;
   $("extractionHint").textContent =
     mode === "zip"
       ? "每首歌保存为一个 ZIP 压缩包。"
-      : `每首歌解压到独立文件夹，位置为 ${path}。` +
-        (mode === "folder"
-          ? "不新增 ZIP，已有 ZIP 会保留。"
-          : "同时保留 ZIP。");
+      : mode === "folder"
+        ? `每首歌的文件夹直接放在 ${path}。不新增 ZIP，已有 ZIP 会保留。`
+        : `保留 ZIP，每首歌的文件夹放在 ${path}。`;
 }
 function syncSettings(resetMode = false) {
   if (!model.snapshot) return;
@@ -592,14 +760,18 @@ async function scanLibrary(folders) {
     renderFolders();
   }
 }
-function setBusy(busy) {
+function setBusy(busy, editingPlaylist = false) {
   model.busy = busy;
   document
     .querySelectorAll('#step-1 button,#step-2 button,.step,[data-step="2"]')
     .forEach((el) => (el.disabled = busy));
   $("importPlaylist").disabled = busy;
   $("mergePlaylist").disabled = busy;
-  $("downloadPlaylist").disabled = busy || !model.playlist.length;
+  $("newPlaylist").disabled = busy;
+  $("playlistList").inert = busy;
+  $("playlistEditor").inert = busy && editingPlaylist;
+  renderPlaylistState();
+  updatePlaylistSelection();
   renderResults();
 }
 async function runSearch() {
@@ -665,15 +837,22 @@ async function runSearch() {
     $("cancelSearch").classList.add("hidden");
   }
 }
-async function exportSongs(ids, details = {}) {
+async function exportSongs(ids, details = {}, asCopy = false) {
   if (!ids.length) throw new Error("请先勾选歌曲");
   const songs = ids.map((id) =>
     typeof id === "string" ? lookup(id) || id : id,
   );
-  const file = await api("pick", { save: true, title: "保存 Beat Saber 歌单" });
+  const file = await api("pick", {
+    save: true,
+    title: "保存 Beat Saber 歌单",
+    playlistTitle: asCopy
+      ? (details.title || "我的歌单") + " - 副本"
+      : details.title?.trim(),
+  });
   if (!file) return;
   const r = await api("exportPlaylist", { ids: songs, file, details });
   toast(`已导出 ${r.count} 首歌曲的歌单`);
+  return r;
 }
 async function loadConfig(file) {
   if (model.busy) throw new Error("请先等待当前查找结束，再导入配置");
@@ -798,7 +977,8 @@ document.addEventListener(
       ]);
     }
     if (el.dataset.remove != null) {
-      model.playlist.splice(Number(el.dataset.remove), 1);
+      const [removed] = model.playlist.splice(Number(el.dataset.remove), 1);
+      model.playlistSelected.delete(removed.id);
       renderPlaylist();
       saveWorkingPlaylist();
     }
@@ -807,6 +987,12 @@ document.addEventListener(
 document.addEventListener("change", (event) => {
   const el = event.target;
   if (el.dataset.folderIndex != null) updateFolderSelection();
+  if (el.dataset.select === "playlist") {
+    if (el.checked) model.playlistSelected.add(el.dataset.id);
+    else model.playlistSelected.delete(el.dataset.id);
+    updatePlaylistSelection();
+    return;
+  }
   if (el.dataset.select) {
     const set =
       el.dataset.select === "results" ? model.selected : model.librarySelected;
@@ -939,9 +1125,11 @@ on("downloadSelected", "click", async () => {
 });
 on("exportResults", "click", () => exportSongs([...model.selected]));
 on("exportLibrary", "click", () => exportSongs([...model.librarySelected]));
-on("addResultsToPlaylist", "click", () => addToPlaylist([...model.selected]));
+on("addResultsToPlaylist", "click", () =>
+  addToPlaylist(model.selected, model.results),
+);
 on("addLibraryPlaylist", "click", () =>
-  addToPlaylist([...model.librarySelected]),
+  addToPlaylist(model.librarySelected, model.library),
 );
 on("chooseLibrary", "click", async () => {
   const folders = await api("pick", {
@@ -1007,44 +1195,200 @@ on("pauseQueue", "click", () => api("queue", { action: "pause" }));
 on("resumeQueue", "click", () => api("queue", { action: "resume" }));
 on("retryQueue", "click", () => api("queue", { action: "retry" }));
 on("clearQueue", "click", () => api("queue", { action: "clear" }));
-on("savePlaylist", "click", () =>
-  exportSongs(model.playlist, {
-    title: $("playlistTitle").value,
-    author: $("playlistAuthor").value,
-    description: $("playlistDescription").value,
-  }),
-);
-for (const id of ["playlistTitle", "playlistAuthor", "playlistDescription"])
-  on(id, "input", saveWorkingPlaylist);
-async function importPlaylist(merge) {
-  if (model.busy) throw new Error("请先等待当前查找结束");
-  const file = await api("pick", {
-    kind: "playlist",
-    title: merge ? "合并已有歌单" : "导入歌单",
+on("refreshPlaylists", "click", refreshPlaylists);
+on("playlistSearch", "input", renderPlaylistList);
+on("addPlaylistFolder", "click", async () => {
+  const folders = await api("pick", {
+    kind: "folder",
+    multiple: true,
+    title: "添加歌单文件夹（可按住 Ctrl 多选）",
   });
+  if (!folders?.length) return;
+  await saveSettings({
+    playlistFolders: [...model.snapshot.settings.playlistFolders, ...folders],
+  });
+  $("playlistSearch").value = "";
+  await refreshPlaylists();
+});
+on("playlistFolders", "click", async (event) => {
+  const folder = event.target.closest("[data-remove-playlist-folder]")?.dataset
+    .removePlaylistFolder;
+  if (!folder) return;
+  await saveSettings({
+    playlistFolders: model.snapshot.settings.playlistFolders.filter(
+      (path) => path !== folder,
+    ),
+  });
+  await refreshPlaylists();
+  toast("已移除歌单目录，原文件已保留");
+});
+function playlistTarget() {
+  return { file: model.playlistFile, modified: model.playlistModified };
+}
+async function savePlaylist(asCopy = false) {
+  if (model.busy) throw new Error("请等待当前操作完成");
+  setBusy(true, true);
+  try {
+    const details = {
+      title: $("playlistTitle").value.trim(),
+      author: $("playlistAuthor").value,
+      description: $("playlistDescription").value,
+    };
+    const direct = model.playlistFile && !asCopy;
+    const result = direct
+      ? await api("savePlaylist", {
+          ...playlistTarget(),
+          details,
+          songs: model.playlist.map(({ id, hash, name, mapper }) => ({
+            id,
+            hash,
+            name,
+            mapper,
+          })),
+        })
+      : await exportSongs(model.playlist, details, asCopy);
+    if (!result) return;
+    model.playlistFile = result.file;
+    model.playlistModified = result.modified;
+    if (direct) toast(`已保存《${result.title}》`);
+    saveWorkingPlaylist(false);
+    $("playlistSearch").value = "";
+    await refreshPlaylists();
+  } finally {
+    setBusy(false);
+  }
+}
+on("savePlaylist", "click", () => savePlaylist());
+on("savePlaylistAs", "click", () => savePlaylist(true));
+document.addEventListener("keydown", (event) => {
+  if (
+    model.page === "playlist" &&
+    event.ctrlKey &&
+    event.key.toLowerCase() === "s" &&
+    !document.querySelector("dialog[open]")
+  ) {
+    event.preventDefault();
+    $("savePlaylist").click();
+  }
+});
+function updatePlaylistSource(previous, next) {
+  if (model.drafts.playlist === previous) model.drafts.playlist = next;
+  if (model.source === "playlist" && $("sourceInput").value === previous)
+    $("sourceInput").value = next;
+}
+on("renamePlaylist", "click", () => {
+  $("renamePlaylistError").classList.add("hidden");
+  $("renamePlaylistName").value = $("playlistTitle").value;
+  $("renamePlaylistDialog").showModal();
+  $("renamePlaylistName").select();
+});
+on("cancelRenamePlaylist", "click", () => $("renamePlaylistDialog").close());
+on("renamePlaylistName", "keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing)
+    $("confirmRenamePlaylist").click();
+});
+on("renamePlaylistDialog", "cancel", (event) => {
+  if ($("confirmRenamePlaylist").disabled) event.preventDefault();
+});
+on("confirmRenamePlaylist", "click", async () => {
+  const previous = model.playlistFile;
+  $("confirmRenamePlaylist").disabled = true;
+  $("cancelRenamePlaylist").disabled = true;
+  setBusy(true, true);
+  try {
+    const result = await api("renamePlaylist", {
+      ...playlistTarget(),
+      title: $("renamePlaylistName").value,
+    });
+    updatePlaylistSource(previous, result.file);
+    model.playlistFile = result.file;
+    model.playlistModified = result.modified;
+    $("playlistTitle").value = result.title;
+    saveWorkingPlaylist(model.playlistDirty);
+    $("renamePlaylistDialog").close();
+    $("playlistSearch").value = "";
+    await refreshPlaylists();
+    toast(`已重命名为《${result.title}》`);
+  } catch (error) {
+    $("renamePlaylistError").textContent = error.message;
+    $("renamePlaylistError").classList.remove("hidden");
+  } finally {
+    $("confirmRenamePlaylist").disabled = false;
+    $("cancelRenamePlaylist").disabled = false;
+    setBusy(false);
+  }
+});
+on("deletePlaylist", "click", async () => {
+  setBusy(true, true);
+  try {
+    const deleted = await api("deletePlaylist", {
+      ...playlistTarget(),
+      dirty: model.playlistDirty,
+    });
+    if (!deleted) return;
+    updatePlaylistSource(model.playlistFile, "");
+    if (model.playlistDirty) {
+      model.playlistFile = "";
+      model.playlistModified = null;
+      saveWorkingPlaylist();
+    } else {
+      resetPlaylist();
+    }
+    await refreshPlaylists();
+    toast(
+      model.playlistDirty
+        ? "歌单已移到回收站，未保存的修改已保留为草稿"
+        : "歌单已移到回收站，歌曲文件已保留",
+    );
+  } finally {
+    setBusy(false);
+  }
+});
+for (const id of ["playlistTitle", "playlistAuthor", "playlistDescription"])
+  on(id, "input", () => saveWorkingPlaylist());
+function confirmReplaceDraft(action) {
+  return (
+    !model.playlistDirty ||
+    window.confirm(
+      `${action}将替换未保存的草稿（${model.playlist.length} 首）。\n若要保留修改，请先取消并保存歌单。已保存的文件不会改变。`,
+    )
+  );
+}
+function resetPlaylist() {
+  model.playlist = [];
+  model.playlistSelected.clear();
+  model.playlistFile = "";
+  model.playlistModified = null;
+  $("playlistTitle").value = "我的新歌单";
+  $("playlistAuthor").value = "";
+  $("playlistDescription").value = "";
+  $("playlistNotice").classList.add("hidden");
+  saveWorkingPlaylist(false);
+  renderPlaylist();
+  renderPlaylistList();
+}
+on("newPlaylist", "click", () => {
+  if (!confirmReplaceDraft("新建歌单")) return;
+  resetPlaylist();
+  $("playlistTitle").select();
+});
+async function importPlaylist(merge, entry) {
+  if (model.busy) throw new Error("请先等待当前查找结束");
+  const file =
+    entry?.dataset.openPlaylist ||
+    (await api("pick", {
+      kind: "playlist",
+      title: merge ? "合并已有歌单" : "导入歌单",
+    }));
   if (!file) return;
-  setBusy(true);
+  if (!merge && !confirmReplaceDraft(`打开《${file.split(/[\\/]/).at(-1)}》`))
+    return;
+  setBusy(true, true);
   try {
     const playlist = await api("importPlaylist", { file });
-    if (!merge) {
-      const hasDraft =
-        model.playlist.length ||
-        $("playlistTitle").value !== $("playlistTitle").defaultValue ||
-        $("playlistAuthor").value ||
-        $("playlistDescription").value;
-      if (
-        hasDraft &&
-        !window.confirm(
-          `导入《${playlist.title}》将替换当前草稿（${model.playlist.length} 首）。\n要保留当前曲目，请取消并选择“合并已有歌单”。已保存的文件不会改变。`,
-        )
-      )
-        return;
-      model.playlist = [];
-      $("playlistTitle").value = playlist.title;
-      $("playlistAuthor").value = playlist.author;
-      $("playlistDescription").value = playlist.description;
-    }
-    const added = appendSongs(playlist.songs);
+    const added = merge
+      ? appendSongs(playlist.songs)
+      : loadPlaylist(playlist, file);
     const duplicates = playlist.songs.length - added;
     const summary = [
       merge ? `已合并，新增 ${added} 首` : `已导入 ${added} 首歌曲`,
@@ -1055,19 +1399,113 @@ async function importPlaylist(merge) {
     $("playlistNotice").classList.toggle("hidden", summary.length === 1);
     renderPlaylist();
     status(summary.join(" · "));
-    toast(summary[0]);
-    saveWorkingPlaylist();
+    saveWorkingPlaylist(merge && (model.playlistDirty || added > 0));
+    if (entry?.isConnected) {
+      const active = $("playlistList").querySelector('[aria-current="true"]');
+      active?.setAttribute("aria-current", "false");
+      entry.setAttribute("aria-current", "true");
+      if ($("playlistEditor").getBoundingClientRect().top < 0)
+        $("playlistEditor").scrollIntoView({ block: "start" });
+    } else {
+      toast(summary[0]);
+      $("playlistSearch").value = "";
+      await refreshPlaylists();
+    }
   } finally {
     setBusy(false);
   }
 }
+on("playlistList", "click", (event) => {
+  const entry = event.target.closest("[data-open-playlist]");
+  if (entry) return importPlaylist(false, entry);
+});
 on("importPlaylist", "click", () => importPlaylist(false));
 on("mergePlaylist", "click", () => importPlaylist(true));
+on("selectAllPlaylist", "change", (event) => {
+  const checked = event.target.checked;
+  model.playlistSelected = new Set(
+    checked ? model.playlist.map((song) => song.id) : [],
+  );
+  for (const box of $("playlistTable").querySelectorAll(
+    '[data-select="playlist"]',
+  ))
+    box.checked = checked;
+  updatePlaylistSelection();
+});
+function removePlaylistSongs(ids, dirty) {
+  model.playlist = model.playlist.filter((song) => !ids.has(song.id));
+  model.playlistSelected.clear();
+  saveWorkingPlaylist(dirty);
+  renderPlaylist();
+}
+on("removePlaylistSelected", "click", () => {
+  const count = model.playlistSelected.size;
+  if (
+    !count ||
+    !window.confirm(
+      `从当前歌单移除勾选的 ${count} 首歌曲？\n歌曲文件和其他歌单不会改变。`,
+    )
+  )
+    return;
+  removePlaylistSongs(model.playlistSelected, true);
+  toast(
+    `已移除 ${count} 首歌曲` +
+      (model.playlistFile ? "，点击“保存”更新原歌单" : ""),
+  );
+});
+on("movePlaylistSelected", "click", () => {
+  const songs = selectedPlaylistSongs();
+  if (songs.length)
+    return choosePlaylist(songs, {
+      moving: true,
+      currentFile: model.playlistFile,
+    });
+});
+async function movePlaylistSongs(songs, target) {
+  const result = await api("movePlaylistSongs", {
+    source: playlistTarget(),
+    target: {
+      file: target.file,
+      modified: target.modified,
+      title: target.title,
+    },
+    songs: songs.map(({ id, hash, name, mapper }) => ({
+      id,
+      hash,
+      name,
+      mapper,
+    })),
+  });
+  const skipped = songs.length - result.moved.length;
+  if (!result.moved.length) {
+    toast("目标歌单已包含所选歌曲，原歌单未改变");
+    return;
+  }
+  model.playlistModified = result.sourceModified;
+  removePlaylistSongs(new Set(result.moved), model.playlistDirty);
+  $("playlistSearch").value = "";
+  await refreshPlaylists();
+  toast(
+    `已移动 ${result.moved.length} 首到《${result.title}》` +
+      (skipped ? `，${skipped} 首重复歌曲留在原歌单` : ""),
+  );
+}
+let playlistDownloadSongs = [];
 on("downloadPlaylist", "click", () => {
+  const selected = model.playlistSelected.size > 0;
+  const songs = selected ? selectedPlaylistSongs() : model.playlist;
+  if (!songs.length) throw new Error("请先选择歌曲");
+  playlistDownloadSongs = songs.map(({ id, hash, name, mapper, imported }) => ({
+    id,
+    hash,
+    name,
+    mapper,
+    imported,
+  }));
   $("playlistDownloadTitle").textContent =
-    "下载歌单 · " + $("playlistTitle").value;
+    (selected ? "下载已选歌曲 · " : "下载歌单 · ") + $("playlistTitle").value;
   $("confirmPlaylistDownload").textContent =
-    `下载全部 ${model.playlist.length} 首`;
+    `下载${selected ? "已选" : "全部"} ${songs.length} 首`;
   $("playlistDownloadError").classList.add("hidden");
   $("playlistDownloadOptions").append($("downloadOptions"));
   $("playlistDownloadDialog").showModal();
@@ -1076,20 +1514,14 @@ on("cancelPlaylistDownload", "click", () =>
   $("playlistDownloadDialog").close(),
 );
 on("playlistDownloadDialog", "close", () => {
+  if ($("playlistDownloadDialog").open) return;
+  playlistDownloadSongs = [];
   $("resultsDownloadOptions").append($("downloadOptions"));
 });
 on("confirmPlaylistDownload", "click", async () => {
   $("confirmPlaylistDownload").disabled = true;
   try {
-    await enqueueSongs(
-      model.playlist.map(({ id, hash, name, mapper, imported }) => ({
-        id,
-        hash,
-        name,
-        mapper,
-        imported,
-      })),
-    );
+    await enqueueSongs(playlistDownloadSongs);
     $("playlistDownloadDialog").close();
   } catch (error) {
     $("playlistDownloadError").textContent = error.message;
@@ -1214,7 +1646,11 @@ async function initialize() {
               typeof song.name === "string",
           )
         : [];
-      $("playlistTitle").value = saved.title || "我的第一份歌单";
+      model.playlistFile = typeof saved.file === "string" ? saved.file : "";
+      model.playlistModified = saved.modified ?? null;
+      // Older drafts have no file or edit state. Protect them on first switch.
+      model.playlistDirty = saved.dirty !== false;
+      $("playlistTitle").value = saved.title ?? "我的第一份歌单";
       $("playlistAuthor").value = saved.author || "";
       $("playlistDescription").value = saved.description || "";
     }

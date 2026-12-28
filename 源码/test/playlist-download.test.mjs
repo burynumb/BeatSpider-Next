@@ -100,7 +100,7 @@ test("只含 ID 的 JSON 可直接打开，按需补全，下载和导出共用�
   assert.equal(job.status, "done");
   assert.equal(job.extract, true);
   assert.equal((await readSong(job.result)).name, "中文歌曲 🎵");
-  assert.deepEqual(await fs.readdir(job.output), []);
+  assert.deepEqual(await fs.readdir(job.output), [fileName(job.map)]);
   const exported = path.join(base, "导出.bplist");
   await engine.exportPlaylist(playlist.songs, exported, playlist);
   assert.equal(
@@ -122,15 +122,18 @@ test("只解压模式读取已有 ZIP，不删除、不覆盖，重复下载跳�
   const before = await fs.readFile(existing);
   const mtime = (await fs.stat(existing)).mtimeMs;
   await engine.saveSettings({ extract: true, keepZip: false, output });
+  assert.equal(engine.snapshot().extractionPath, output);
+  assert.equal(engine.snapshot().zipExtractionPath, path.join(output, "已解压"));
   await engine.enqueue([map.id]);
   await settled(engine);
   const job = engine.queue[0];
   assert.equal(job.status, "done");
-  assert.equal(job.result, path.join(output, "已解压", fileName(map)));
-  assert.equal(
-    (await scanLibrary(path.join(output, "已解压"))).songs.length,
-    1,
-  );
+  assert.equal(job.result, path.join(output, fileName(map)));
+  assert.equal(engine.jobExtractionPath(job), output);
+  assert.deepEqual((await fs.readdir(output)).sort(), [
+    fileName(map),
+    path.basename(existing),
+  ]);
   const info = path.join(job.result, "Info.dat");
   const infoTime = (await fs.stat(info)).mtimeMs;
   await engine.enqueue([map.id]);
@@ -139,6 +142,9 @@ test("只解压模式读取已有 ZIP，不删除、不覆盖，重复下载跳�
   assert.equal((await fs.stat(info)).mtimeMs, infoTime);
   assert.equal((await fs.stat(existing)).mtimeMs, mtime);
   assert.deepEqual(await fs.readFile(existing), before);
+  const library = await engine.scan(output);
+  assert.equal(library.songs.length, 1);
+  assert.equal(library.duplicates, 1);
 });
 
 test("只解压可复用本地 ZIP 和歌曲目录，重启保留默认值，单次可改回只保存 ZIP", async (t) => {
@@ -155,12 +161,18 @@ test("只解压可复用本地 ZIP 和歌曲目录，重启保留默认值，单
   await engine.enqueue(songs);
   await settled(engine);
   assert.ok(engine.queue.every((job) => job.status === "done"));
-  assert.deepEqual(await fs.readdir(engine.settings.output), []);
-  assert.equal((await scanLibrary(engine.extractionPath())).songs.length, 2);
+  assert.equal(engine.extractionPath(), engine.settings.output);
+  assert.deepEqual(await fs.readdir(path.join(root, "歌曲")), ["下载"]);
+  assert.deepEqual(
+    (await fs.readdir(engine.settings.output)).sort(),
+    engine.queue.map((job) => fileName(job.map)).sort(),
+  );
+  assert.equal((await scanLibrary(engine.settings.output)).songs.length, 2);
   assert.equal((await scanLibrary(source)).songs.length, 2);
   const restored = new Engine({ root, dataDir });
   await restored.init();
   assert.equal(restored.settings.keepZip, false);
+  assert.equal(restored.snapshot().extractionPath, engine.settings.output);
   assert.ok(restored.queue.every((job) => job.keepZip === false));
   await restored.flush();
   await engine.enqueue([songs[0].id], { keepZip: true, extract: false });
@@ -186,13 +198,12 @@ test("只解压失败会清理临时文件和半成品，重试仍使用任务�
   assert.equal(job.status, "error");
   assert.equal(job.result, undefined);
   assert.deepEqual(await fs.readdir(job.output), []);
-  assert.deepEqual(await fs.readdir(engine.extractionPath()), []);
   fail = false;
   await engine.controlQueue("retry");
   await settled(engine);
   assert.equal(job.status, "done");
   assert.equal((await fs.stat(job.result)).isDirectory(), true);
-  assert.deepEqual(await fs.readdir(job.output), []);
+  assert.deepEqual(await fs.readdir(job.output), [fileName(job.map)]);
 });
 test("仅有 Hash 的歌单离线可导入，查询失败后可重试并只保留解压结果", async (t) => {
   const hash = "a".repeat(40);
@@ -222,7 +233,7 @@ test("仅有 Hash 的歌单离线可导入，查询失败后可重试并只保�
   await settled(engine);
   assert.equal(lookups, 2);
   assert.equal(job.status, "done");
-  assert.deepEqual(await fs.readdir(job.output), []);
+  assert.deepEqual(await fs.readdir(job.output), [fileName(job.map)]);
   assert.equal((await readSong(job.result)).id, "abcde");
 });
 
@@ -235,6 +246,5 @@ test("只解压时并发同名歌曲不覆盖且不会留下临时目录", async
     "done",
     "skipped",
   ]);
-  assert.deepEqual(await fs.readdir(engine.extractionPath()), ["同名"]);
-  assert.deepEqual(await fs.readdir(engine.settings.output), []);
+  assert.deepEqual(await fs.readdir(engine.settings.output), ["同名"]);
 });

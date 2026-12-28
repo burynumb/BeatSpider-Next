@@ -58,6 +58,40 @@ test("本地 ZIP 复制、原目录打包、自动解压和已有文件跳过", 
   assert.equal((await readSong(engine.queue.at(-1).result)).name, "文件夹歌曲");
 });
 
+test("临时切换下载方式和目录时，解压位置按任务确定，兼容旧任务", async (t) => {
+  const { engine, base, root } = await engineFor(t, async () =>
+    new Response(zipBytes()),
+  );
+  const map = mapFixture();
+  engine.maps.set(map.id, map);
+  const output = path.join(base, "自定义下载");
+  const name = fileName(map);
+  await engine.enqueue([map.id], { output, keepZip: false });
+  await settled(engine);
+  const folder = engine.queue[0];
+  assert.equal(folder.result, path.join(output, name));
+  assert.deepEqual(await fs.readdir(output), [name]);
+
+  await engine.saveSettings({ keepZip: false });
+  await engine.enqueue([map.id], { output, keepZip: true, extract: true });
+  await settled(engine);
+  const both = engine.queue[1];
+  const subfolder = path.join(output, "已解压");
+  assert.equal(both.result, path.join(output, name + ".zip"));
+  assert.equal(engine.jobExtractionPath(both), subfolder);
+  assert.equal((await readSong(path.join(subfolder, name))).name, "中文歌曲 🎵");
+  assert.equal(engine.jobExtractionPath(folder), output);
+
+  const oldFolder = { ...folder, result: path.join(subfolder, name) };
+  assert.equal(engine.jobExtractionPath(oldFolder), subfolder);
+  const defaultFolder = path.join(root, "歌曲", "已解压");
+  assert.equal(engine.snapshot().zipExtractionPath, defaultFolder);
+  assert.equal(
+    engine.jobExtractionPath({ output: engine.settings.output, extract: true }),
+    defaultFolder,
+  );
+});
+
 test("失败任务显示原因并可重试，失败后的部分文件会清理", async (t) => {
   let succeed = false;
   const { engine } = await engineFor(t, () =>

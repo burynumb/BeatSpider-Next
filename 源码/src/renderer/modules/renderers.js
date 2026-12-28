@@ -133,17 +133,60 @@ export function queueHTML(queue) {
       "",
     )}</tbody></table>${queue.length > 200 ? '<p class="field-hint">界面显示最近 200 项；全部任务记录保存在用户数据中。</p>' : ""}`;
 }
-export function playlistHTML(songs) {
+export function filterPlaylists(playlists, search) {
+  const query = search.trim().toLowerCase();
+  if (!query) return playlists;
+  return playlists.filter(({ title, author, file }) =>
+    [title, author, file].some((value) => value.toLowerCase().includes(query)),
+  );
+}
+export function playlistListHTML(playlists, currentFile) {
+  return playlists
+    .map(({ file, title, author, count }) => {
+      const filename = file.split(/[\\/]/).at(-1);
+      const subtitle = [author, filename].filter(Boolean).join(" · ");
+      return `<button class="catalog-entry" data-open-playlist="${h(file)}"
+        aria-current="${file === currentFile}" title="${h(title)}&#10;${h(file)}">
+        ${icon("list")}
+        <span><strong>${h(title)}</strong><small class="muted">${h(subtitle)}</small></span>
+        <small class="muted">${h(count)} 首</small>
+      </button>`;
+    })
+    .join("");
+}
+export function playlistFoldersHTML(defaultFolder, folders) {
+  return [defaultFolder, ...folders]
+    .map(
+      (folder, i) => `<div class="playlist-folder">
+        <span>${h(folder)}</span>
+        ${
+          i === 0
+            ? '<span class="tag push-right">默认</span>'
+            : `<button class="text-button push-right" data-remove-playlist-folder="${h(folder)}" aria-label="移除歌单目录 ${h(folder)}">移除</button>`
+        }
+      </div>`,
+    )
+    .join("");
+}
+export function playlistHTML(songs, selected = new Set()) {
   if (!songs.length)
     return emptyHTML(
       "把喜欢的歌曲加进来",
-      "点击右上角“导入歌单”打开 .bplist 或 JSON 文件，也可以从搜索结果或本地曲库加入歌曲。",
+      "从左侧选择歌单，或从搜索结果和本地曲库加入歌曲。",
       "list",
     );
   return songs
     .map(
       (s, i) =>
-        `<div class="playlist-row"><span class="playlist-number">${String(i + 1).padStart(2, "0")}</span>${coverHTML(s)}<div class="song-copy"><button class="song-title" data-detail="${h(s.id)}">${h(s.name)}</button><span class="song-subtitle">${h(s.mapper)} · ${duration(s.duration)}</span></div><button class="icon-button" data-reorder="${i}" data-direction="-1" ${i === 0 ? "disabled" : ""} title="上移" aria-label="上移 ${h(s.name)}">↑</button><button class="icon-button" data-reorder="${i}" data-direction="1" ${i === songs.length - 1 ? "disabled" : ""} title="下移" aria-label="下移 ${h(s.name)}">↓</button><button class="icon-button" data-remove="${i}" title="从当前歌单移除" aria-label="移除 ${h(s.name)}">×</button></div>`,
+        `<div class="playlist-row">
+          <input type="checkbox" data-select="playlist" data-id="${h(s.id)}" aria-label="选择 ${h(s.name)}" ${selected.has(s.id) ? "checked" : ""}>
+          <span class="playlist-number">${String(i + 1).padStart(2, "0")}</span>
+          ${coverHTML(s)}
+          <div class="song-copy"><button class="song-title" data-detail="${h(s.id)}">${h(s.name)}</button><span class="song-subtitle">${h(s.mapper)} · ${duration(s.duration)}</span></div>
+          <button class="icon-button" data-reorder="${i}" data-direction="-1" ${i === 0 ? "disabled" : ""} title="上移" aria-label="上移 ${h(s.name)}">↑</button>
+          <button class="icon-button" data-reorder="${i}" data-direction="1" ${i === songs.length - 1 ? "disabled" : ""} title="下移" aria-label="下移 ${h(s.name)}">↓</button>
+          <button class="icon-button" data-remove="${i}" title="从当前歌单移除" aria-label="移除 ${h(s.name)}">×</button>
+        </div>`,
     )
     .join("");
 }

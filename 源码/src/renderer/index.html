@@ -708,9 +708,12 @@
             <div>
               <div class="eyebrow">把喜欢的歌，收在一起</div>
               <h1>我的歌单</h1>
-              <p>直接导入 .bplist 或 JSON 歌单，也可以将曲目合并到当前歌单。</p>
+              <p>选择左侧歌单查看曲目，也可以导入 .bplist 或 JSON 文件。</p>
             </div>
             <div class="button-group">
+              <button class="button secondary" id="newPlaylist">
+                新建歌单
+              </button>
               <button class="button secondary" id="mergePlaylist">
                 合并已有歌单
               </button>
@@ -719,52 +722,140 @@
               </button>
             </div>
           </div>
-          <div
-            id="playlistNotice"
-            class="notice warning hidden"
-            role="status"
-          ></div>
           <div class="playlist-layout">
-            <div class="card playlist-details">
-              <div class="playlist-cover"><span data-icon="music"></span></div>
-              <label
-                >歌单名称<input
-                  id="playlistTitle"
-                  value="我的第一份歌单"
-                  placeholder="给歌单起个名字" /></label
-              ><label
-                >创建者<input
-                  id="playlistAuthor"
-                  value=""
-                  placeholder="你的昵称（可选）" /></label
-              ><label
-                >歌单简介<textarea
-                  id="playlistDescription"
-                  rows="3"
-                  placeholder="记录这份歌单的心情…"
-                ></textarea></label
-              ><button class="button primary full" id="savePlaylist">
-                <span data-icon="list"></span>保存为 .bplist 歌单
-              </button>
-              <p class="field-hint">
-                歌单只保存歌曲索引。需要歌曲文件时，点击“下载歌单”选择保存方式。
-              </p>
-            </div>
-            <div class="table-card">
-              <div class="table-actions">
-                <strong id="playlistCount">0 首歌曲</strong>
-                <button class="text-button push-right" data-page="discover">
-                  继续找歌 ↗
-                </button>
-                <button
-                  class="button secondary small"
-                  id="downloadPlaylist"
-                  disabled
-                >
-                  <span data-icon="download"></span>下载歌单
-                </button>
+            <aside class="table-card playlist-catalog" aria-label="本地歌单">
+              <div class="catalog-header">
+                <div class="button-group">
+                  <h2>
+                    全部歌单 <span id="playlistTotal" aria-live="polite"></span>
+                  </h2>
+                  <button
+                    class="button small ghost push-right"
+                    id="refreshPlaylists"
+                  >
+                    <span data-icon="refresh"></span>刷新
+                  </button>
+                </div>
+                <input
+                  type="search"
+                  id="playlistSearch"
+                  aria-label="搜索歌单、创建者或文件名"
+                  placeholder="搜索歌单、创建者或文件名"
+                />
               </div>
-              <div id="playlistTable"></div>
+              <div id="playlistList" aria-label="歌单列表"></div>
+              <div class="catalog-footer">
+                <button
+                  class="button small secondary full"
+                  id="addPlaylistFolder"
+                >
+                  <span data-icon="folder"></span>添加歌单文件夹
+                </button>
+                <details>
+                  <summary id="playlistFolderCount">歌单目录</summary>
+                  <div id="playlistFolders"></div>
+                </details>
+                <p
+                  class="folder-warning"
+                  id="playlistWarnings"
+                  role="status"
+                ></p>
+              </div>
+            </aside>
+            <div id="playlistEditor">
+              <div
+                id="playlistNotice"
+                class="notice warning hidden"
+                role="status"
+              ></div>
+              <div class="card playlist-details">
+                <div class="button-group playlist-actions">
+                  <strong id="playlistState">当前草稿</strong>
+                  <button class="button small ghost hidden" id="renamePlaylist">
+                    重命名
+                  </button>
+                  <button
+                    class="button small danger hidden"
+                    id="deletePlaylist"
+                  >
+                    删除
+                  </button>
+                  <button
+                    class="button small secondary hidden"
+                    id="savePlaylistAs"
+                  >
+                    另存为
+                  </button>
+                  <button
+                    class="button small primary"
+                    id="savePlaylist"
+                    title="保存歌单 (Ctrl+S)"
+                  >
+                    保存为 .bplist
+                  </button>
+                </div>
+                <label
+                  >歌单名称
+                  <input
+                    id="playlistTitle"
+                    value="我的第一份歌单"
+                    placeholder="给歌单起个名字"
+                  />
+                </label>
+                <label
+                  >创建者
+                  <input id="playlistAuthor" placeholder="你的昵称（可选）" />
+                </label>
+                <label
+                  >歌单简介
+                  <textarea
+                    id="playlistDescription"
+                    rows="1"
+                    placeholder="记录这份歌单的心情…"
+                  ></textarea>
+                </label>
+              </div>
+              <div class="table-card playlist-tracks">
+                <div class="table-actions">
+                  <label class="check-label">
+                    <input type="checkbox" id="selectAllPlaylist" />全选
+                  </label>
+                  <strong id="playlistCount">0 首歌曲</strong>
+                  <span
+                    id="playlistSelection"
+                    aria-live="polite"
+                    class="hidden"
+                  ></span>
+                  <button
+                    class="text-button push-right"
+                    id="findMoreSongs"
+                    data-page="discover"
+                  >
+                    继续找歌 ↗
+                  </button>
+                  <button
+                    class="button small danger push-right hidden"
+                    id="removePlaylistSelected"
+                  >
+                    批量移除
+                  </button>
+                  <button
+                    class="button small secondary hidden"
+                    id="movePlaylistSelected"
+                  >
+                    移动到…
+                  </button>
+                  <button
+                    class="button secondary small"
+                    id="downloadPlaylist"
+                    disabled
+                  >
+                    <span data-icon="download"></span
+                    ><span id="playlistDownloadLabel">下载歌单</span>
+                  </button>
+                </div>
+                <div id="playlistTable"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -918,8 +1009,9 @@
               <span class="platform-icon" data-icon="monitor"></span>
               <h2>我用 PC 玩</h2>
               <p>
-                保存方式选“只解压，不保存 ZIP”或“保留 ZIP
-                并解压”。默认解压到新版的“歌曲/已解压”，自定义下载位置时会解压到该位置下的“已解压”文件夹。完成后，将每首歌的独立文件夹放入游戏的
+                选“只解压，不保存
+                ZIP”，每首歌的文件夹会直接放在所选下载位置。选“保留 ZIP
+                并解压”，默认解压到“歌曲/已解压”，自定义下载位置时解压到该位置下的“已解压”文件夹。完成后，将每首歌的独立文件夹放入游戏的
                 <code>Beat Saber_Data/CustomLevels</code>
                 目录。具体版本与自定义歌曲支持请按 PC 教程操作。
               </p>
@@ -1003,6 +1095,66 @@
       </footer>
     </div>
     <div id="toast" role="status" class="toast hidden"></div>
+    <dialog id="renamePlaylistDialog" aria-labelledby="renamePlaylistHeading">
+      <h2 id="renamePlaylistHeading">重命名歌单</h2>
+      <label
+        >新歌单名称
+        <input id="renamePlaylistName" maxlength="150" autocomplete="off" />
+      </label>
+      <p class="field-hint">
+        同时修改歌单标题和文件名。文件位置和扩展名保持不变，其他未保存的修改会留在编辑区。
+      </p>
+      <p class="notice error hidden" id="renamePlaylistError" role="alert"></p>
+      <div class="button-group">
+        <button class="button secondary push-right" id="cancelRenamePlaylist">
+          取消
+        </button>
+        <button class="button primary" id="confirmRenamePlaylist">
+          确认重命名
+        </button>
+      </div>
+    </dialog>
+    <dialog id="addPlaylistDialog" aria-labelledby="addPlaylistTitle">
+      <div class="button-group">
+        <h2 id="addPlaylistTitle">加入我的歌单</h2>
+        <span id="addPlaylistCount" class="tag push-right"></span>
+      </div>
+      <div class="playlist-modes">
+        <button id="choosePlaylistMode" aria-pressed="true">选择歌单</button>
+        <button id="createPlaylistMode" aria-pressed="false">
+          ＋ 新建歌单
+        </button>
+      </div>
+      <section id="choosePlaylistPanel">
+        <input
+          type="search"
+          id="addPlaylistSearch"
+          placeholder="搜索歌单、创建者或文件名"
+          aria-label="搜索目标歌单"
+        />
+        <div id="addPlaylistList" aria-label="目标歌单"></div>
+      </section>
+      <section id="createPlaylistPanel" class="hidden">
+        <label
+          >新歌单名称
+          <input
+            id="newPlaylistName"
+            maxlength="120"
+            placeholder="给歌单起个名字"
+          />
+        </label>
+      </section>
+      <p id="addPlaylistHint" class="field-hint" role="status"></p>
+      <p id="addPlaylistError" class="notice error hidden" role="alert"></p>
+      <div class="button-group">
+        <button class="button secondary push-right" id="cancelAddPlaylist">
+          取消
+        </button>
+        <button class="button primary" id="confirmAddPlaylist" disabled>
+          确认加入
+        </button>
+      </div>
+    </dialog>
     <dialog id="playlistDownloadDialog" aria-labelledby="playlistDownloadTitle">
       <h2 id="playlistDownloadTitle">下载歌单</h2>
       <div id="playlistDownloadOptions"></div>
