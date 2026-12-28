@@ -18,7 +18,7 @@ const outputs = await packager({
   overwrite: true,
   asar: true,
   prune: true,
-  appVersion: "4.0.0",
+  appVersion: "4.1.0",
   appCopyright: "BeatSpider original by WGzeyu; Next UI contributors",
   win32metadata: {
     CompanyName: "BeatSpider Next",
