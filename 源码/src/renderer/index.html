@@ -41,7 +41,7 @@
         <div class="sidebar-tip">
           <span data-icon="sparkles"></span
           ><strong>第一次用，也能轻松上手</strong>
-          <p>从“发现歌曲”开始，跟着三步提示，把喜欢的歌放进曲库。</p>
+          <p>在“发现歌曲”选好来源和难度，预览后再把喜欢的歌放进曲库。</p>
           <button data-page="help">查看新手指南 <span>↗</span></button>
         </div>
         <button class="nav-item" data-page="settings">
@@ -72,7 +72,7 @@
             <div>
               <div class="eyebrow">少一点设置，多一点音乐</div>
               <h1>下一首喜欢的歌，从这里开始。</h1>
-              <p>选个来源，调好难度，预览后再下载。跟着三步走就好。</p>
+              <p>选好来源和难度，预览后再下载。</p>
             </div>
             <div class="hero-art" aria-hidden="true">
               <span></span><span></span><span></span><span></span><span></span
@@ -83,19 +83,12 @@
             <button class="step active" data-step="1" aria-current="step">
               <b>1</b
               ><span
-                ><strong>选择歌曲来源</strong
-                ><small>告诉我们，你想找什么</small></span
+                ><strong>选择来源与筛选条件</strong
+                ><small>选择歌曲来源，按难度、时长等筛选</small></span
               ><em>→</em>
             </button>
             <button class="step" data-step="2">
               <b>2</b
-              ><span
-                ><strong>按喜好筛选</strong
-                ><small>难度、时长，都由你决定</small></span
-              ><em>→</em>
-            </button>
-            <button class="step" data-step="3">
-              <b>3</b
               ><span
                 ><strong>预览并下载</strong
                 ><small>挑喜欢的，保存到电脑</small></span
@@ -108,178 +101,181 @@
             role="status"
           ></div>
           <div class="wizard-panel" id="step-1">
-            <div class="section-heading">
-              <div>
-                <h2>想从哪里找歌？</h2>
-                <p>第一次使用，推荐直接搜索在线歌曲。</p>
+            <section class="source-options" aria-label="歌曲来源">
+              <div class="section-heading">
+                <h2>歌曲来源</h2>
+                <button id="importConfig" class="button ghost small">
+                  <span data-icon="import"></span>导入旧版配置
+                </button>
               </div>
-              <button id="importConfig" class="button ghost small">
-                <span data-icon="import"></span>导入旧版配置
-              </button>
-            </div>
-            <div class="source-grid" id="sourceGrid">
-              <button class="source-card selected" data-source="online">
-                <span class="source-symbol" data-icon="search"></span
-                ><span
-                  ><strong>在线找歌 <em>推荐</em></strong
-                  ><small>按歌名、歌手或关键词搜索</small></span
-                ><i class="radio-dot"></i>
-              </button>
-              <button class="source-card" data-source="playlist">
-                <span class="source-symbol blue" data-icon="list"></span
-                ><span
-                  ><strong>导入已有歌单</strong
-                  ><small>读取 .bplist，批量找齐歌曲</small></span
-                ><i class="radio-dot"></i>
-              </button>
-              <button class="source-card" data-source="mapper">
-                <span class="source-symbol purple" data-icon="user"></span
-                ><span
-                  ><strong>关注的谱师</strong
-                  ><small>集中下载某位谱师的作品</small></span
-                ><i class="radio-dot"></i>
-              </button>
-              <button class="source-card" data-source="manual">
-                <span class="source-symbol amber" data-icon="link"></span
-                ><span
-                  ><strong>歌曲 ID / 链接</strong
-                  ><small>已经知道想要哪首？直接粘贴</small></span
-                ><i class="radio-dot"></i>
-              </button>
-            </div>
-            <details class="more-sources">
-              <summary>
-                更多来源：本地 / 在线数据缓存、ScoreSaber、BeastSaber
-              </summary>
-              <div class="source-grid extra-sources">
-                <button class="source-card" data-source="cache">
-                  <span class="source-symbol" data-icon="database"></span
+              <div class="source-grid" id="sourceGrid">
+                <button class="source-card selected" data-source="online">
+                  <span class="source-symbol" data-icon="search"></span
                   ><span
-                    ><strong>数据缓存</strong
-                    ><small>离线筛选，或导入在线缓存</small></span
-                  ><i class="radio-dot"></i></button
-                ><button class="source-card" data-source="scoresaber">
-                  <span class="source-symbol amber" data-icon="star"></span
+                    ><strong>在线找歌 <em>推荐</em></strong
+                    ><small>按歌名、歌手或关键词搜索</small></span
+                  ><i class="radio-dot"></i>
+                </button>
+                <button class="source-card" data-source="playlist">
+                  <span class="source-symbol blue" data-icon="list"></span
                   ><span
-                    ><strong>ScoreSaber</strong
-                    ><small>按排位星级发现谱面</small></span
-                  ><i class="radio-dot"></i></button
-                ><button class="source-card" data-source="beastsaber">
-                  <span class="source-symbol purple" data-icon="globe"></span
+                    ><strong>导入已有歌单</strong
+                    ><small>读取 .bplist，批量找齐歌曲</small></span
+                  ><i class="radio-dot"></i>
+                </button>
+                <button class="source-card" data-source="mapper">
+                  <span class="source-symbol purple" data-icon="user"></span
                   ><span
-                    ><strong>BeastSaber</strong
-                    ><small>读取歌曲页面或歌单链接</small></span
+                    ><strong>关注的谱师</strong
+                    ><small>集中下载某位谱师的作品</small></span
+                  ><i class="radio-dot"></i>
+                </button>
+                <button class="source-card" data-source="manual">
+                  <span class="source-symbol amber" data-icon="link"></span
+                  ><span
+                    ><strong>歌曲 ID / 链接</strong
+                    ><small>直接粘贴歌曲 ID 或链接</small></span
                   ><i class="radio-dot"></i>
                 </button>
               </div>
-            </details>
-            <div class="source-input-block">
-              <label id="sourceLabel" for="sourceInput">你想听什么？</label>
-              <div class="input-with-button">
-                <span class="input-icon" data-icon="search"></span
-                ><input
-                  id="sourceInput"
-                  placeholder="输入歌名、歌手或关键词，例如：周杰伦"
-                  autocomplete="off"
-                /><button class="button secondary hidden" id="browseSource">
-                  选择文件
+              <details class="more-sources">
+                <summary>更多来源 · 缓存 / ScoreSaber / BeastSaber</summary>
+                <div class="source-grid extra-sources">
+                  <button class="source-card" data-source="cache">
+                    <span class="source-symbol" data-icon="database"></span
+                    ><span
+                      ><strong>数据缓存</strong
+                      ><small>离线筛选，或导入在线缓存</small></span
+                    ><i class="radio-dot"></i></button
+                  ><button class="source-card" data-source="scoresaber">
+                    <span class="source-symbol amber" data-icon="star"></span
+                    ><span
+                      ><strong>ScoreSaber</strong
+                      ><small>按排位星级发现谱面</small></span
+                    ><i class="radio-dot"></i></button
+                  ><button class="source-card" data-source="beastsaber">
+                    <span class="source-symbol purple" data-icon="globe"></span
+                    ><span
+                      ><strong>BeastSaber</strong
+                      ><small>读取歌曲页面或歌单链接</small></span
+                    ><i class="radio-dot"></i>
+                  </button>
+                </div>
+              </details>
+              <div class="source-input-block">
+                <label id="sourceLabel" for="sourceInput">你想听什么？</label>
+                <div class="input-with-button">
+                  <span class="input-icon" data-icon="search"></span
+                  ><input
+                    id="sourceInput"
+                    placeholder="输入歌名、歌手或关键词"
+                    autocomplete="off"
+                  /><button class="button secondary hidden" id="browseSource">
+                    选择文件
+                  </button>
+                </div>
+                <p id="sourceHint" class="field-hint">
+                  留空可浏览 BeatSaver 高评分歌曲。
+                </p>
+                <div class="quick-chips" id="quickChips">
+                  <button data-query="anime">动漫歌曲</button
+                  ><button data-query="j-pop">J-POP</button
+                  ><button data-query="k-pop">K-POP</button
+                  ><button data-query="">全站高评分</button>
+                </div>
+              </div>
+            </section>
+            <section class="filter-options" aria-label="筛选条件">
+              <div class="section-heading">
+                <h2>按喜好筛选</h2>
+                <button class="button ghost small" id="resetFilters">
+                  恢复为不限条件
                 </button>
               </div>
-              <p id="sourceHint" class="field-hint">
-                也可以留空，浏览 BeatSaver 上的高评分歌曲。
-              </p>
-              <div class="quick-chips" id="quickChips">
-                <span>试试：</span><button data-query="anime">动漫歌曲</button
-                ><button data-query="j-pop">日系流行</button
-                ><button data-query="k-pop">K-POP</button
-                ><button data-query="">全站高评分</button>
+              <div class="preset-grid">
+                <button
+                  class="preset-card selected"
+                  data-preset="all"
+                  aria-pressed="true"
+                >
+                  <span>∞</span><strong>自由探索</strong
+                  ><small>不限难度</small></button
+                ><button
+                  class="preset-card"
+                  data-preset="beginner"
+                  aria-pressed="false"
+                >
+                  <span>🌱</span><strong>新手友好</strong
+                  ><small>1–4 块/秒</small></button
+                ><button
+                  class="preset-card"
+                  data-preset="balanced"
+                  aria-pressed="false"
+                >
+                  <span>🎧</span><strong>轻松进阶</strong
+                  ><small>3–6 块/秒</small></button
+                ><button
+                  class="preset-card"
+                  data-preset="challenge"
+                  aria-pressed="false"
+                >
+                  <span>⚡</span><strong>挑战高手</strong
+                  ><small>6–10 块/秒</small>
+                </button>
               </div>
-            </div>
-            <div class="inline-tip">
-              <span data-icon="info"></span>
-              <p>
-                <strong>“歌曲”和“谱面”有什么区别？</strong>
-                一首歌可以有多个游玩难度。新版会帮你找出至少有一个难度符合条件的歌曲。
+              <p class="preset-help">
+                除“自由探索”外，其余方案限人工制作、评分 ≥ 80%、时长 1–4 分钟。切换方案将替换当前条件。
               </p>
-            </div>
-            <div class="panel-footer">
-              <span class="muted"
-                ><span data-icon="shield"></span>先看结果，再决定下载</span
-              ><button class="button primary" id="toFilters">
-                下一步：设置筛选 <span data-icon="arrow"></span>
-              </button>
-            </div>
-          </div>
-          <div class="wizard-panel hidden" id="step-2">
-            <div class="section-heading">
-              <div>
-                <h2>找到适合你的节奏</h2>
-                <p>选一个难度方案就能开始，其他条件都可以留空。</p>
+              <div class="filter-grid" id="commonRanges"></div>
+              <div class="filter-select-row">
+                <label
+                  >排位类型<select id="rankedFilter">
+                    <option value="any">全部歌曲</option>
+                    <option value="yes">仅 ScoreSaber 排位曲</option>
+                    <option value="no">仅非排位曲</option>
+                  </select></label
+                ><label
+                  >自动生成谱面<select id="autoFilter">
+                    <option value="any">全部谱面</option>
+                    <option value="no">仅人工制作</option>
+                    <option value="yes">仅自动生成</option>
+                  </select></label
+                ><label
+                  >结果排序<select id="sortOrder">
+                    <option value="Rating">评分优先</option>
+                    <option value="Latest">最新上传</option>
+                    <option value="Relevance">相关度优先</option>
+                    <option value="Curated">精选歌曲</option>
+                    <option value="Random">随机发现</option>
+                    <option value="Duration">按歌曲时长</option>
+                  </select></label
+                >
               </div>
-              <button class="button ghost small" id="resetFilters">
-                恢复为不限条件
-              </button>
-            </div>
-            <div class="preset-grid">
-              <button
-                class="preset-card selected"
-                data-preset="beginner"
-                aria-pressed="true"
-              >
-                <span>🌱</span><strong>新手友好</strong
-                ><small>1–4 块/秒 · 慢慢找到手感</small></button
-              ><button
-                class="preset-card"
-                data-preset="balanced"
-                aria-pressed="false"
-              >
-                <span>🎧</span><strong>轻松进阶</strong
-                ><small>3–6 块/秒 · 适度挑战</small></button
-              ><button
-                class="preset-card"
-                data-preset="challenge"
-                aria-pressed="false"
-              >
-                <span>⚡</span><strong>挑战高手</strong
-                ><small>6–10 块/秒 · 加快节奏</small></button
-              ><button
-                class="preset-card"
-                data-preset="all"
-                aria-pressed="false"
-              >
-                <span>∞</span><strong>自由探索</strong
-                ><small>不限制难度 · 自己挑选</small>
-              </button>
-            </div>
-            <p class="preset-help">
-              前三个方案还会选择人工制作、评分至少 80%、时长 1–4
-              分钟的歌曲。切换方案会替换当前筛选条件；你可以继续手动调整。
-            </p>
-            <div class="filter-grid" id="commonRanges"></div>
-            <div class="filter-select-row">
-              <label
-                >排位类型<select id="rankedFilter">
-                  <option value="any">全部歌曲</option>
-                  <option value="yes">仅 ScoreSaber 排位曲</option>
-                  <option value="no">仅非排位曲</option>
-                </select></label
-              ><label
-                >自动生成谱面<select id="autoFilter">
-                  <option value="any">全部谱面</option>
-                  <option value="no">仅人工制作</option>
-                  <option value="yes">仅自动生成</option>
-                </select></label
-              ><label
-                >结果排序<select id="sortOrder">
-                  <option value="Rating">评分优先</option>
-                  <option value="Latest">最新上传</option>
-                  <option value="Relevance">相关度优先</option>
-                  <option value="Curated">精选歌曲</option>
-                  <option value="Random">随机发现</option>
-                  <option value="Duration">按歌曲时长</option>
-                </select></label
-              >
-            </div>
+              <div class="filter-select-row search-limits">
+                <label
+                  >最多显示歌曲数<input
+                    type="number"
+                    id="maxResults"
+                    min="1"
+                    max="10000"
+                    value="40" /></label
+                ><label
+                  >最多检索页数<input
+                    type="number"
+                    id="maxPages"
+                    min="1"
+                    max="500"
+                    value="10" /></label
+                ><label
+                  >起始页（从 1 开始）<input
+                    type="number"
+                    id="startPage"
+                    min="1"
+                    max="1000000"
+                    value="1"
+                /></label>
+              </div>
+            </section>
             <details class="advanced" id="advancedFilters">
               <summary>
                 <span data-icon="sliders"></span
@@ -430,37 +426,15 @@
                 </details>
               </div>
             </details>
-            <div class="filter-select-row search-limits">
-              <label
-                >最多显示歌曲数<input
-                  type="number"
-                  id="maxResults"
-                  min="1"
-                  max="10000"
-                  value="40" /></label
-              ><label
-                >最多检索页数<input
-                  type="number"
-                  id="maxPages"
-                  min="1"
-                  max="500"
-                  value="10" /></label
-              ><label
-                >起始页（从 1 开始）<input
-                  type="number"
-                  id="startPage"
-                  min="1"
-                  max="1000000"
-                  value="1"
-              /></label>
-            </div>
             <div
               id="filterError"
               class="notice error hidden"
               role="alert"
             ></div>
             <div class="panel-footer">
-              <button class="button secondary" data-step="1">上一步</button>
+              <span class="muted"
+                ><span data-icon="shield"></span>先看结果，再决定下载</span
+              >
               <div class="button-group">
                 <button class="button ghost" id="saveConfig">
                   保存筛选方案</button
@@ -470,14 +444,14 @@
               </div>
             </div>
           </div>
-          <div id="step-3" class="hidden">
+          <div id="step-2" class="hidden">
             <div class="results-toolbar">
               <div>
                 <h2 id="resultsTitle">准备好发现新音乐了吗？</h2>
                 <p id="resultsHint">点击“开始查找”，不会自动下载任何歌曲。</p>
               </div>
               <div class="button-group">
-                <button class="button secondary" data-step="2">
+                <button class="button secondary" data-step="1">
                   <span data-icon="sliders"></span>调整条件</button
                 ><button class="button primary" id="searchAgain">
                   <span data-icon="search"></span>开始查找</button
@@ -974,8 +948,8 @@
           <div class="page-heading">
             <div>
               <div class="eyebrow">第一次用？从这里开始</div>
-              <h1>三步找到歌，然后放进游戏。</h1>
-              <p>不需要先理解全部参数。先用推荐方案，之后再慢慢调整。</p>
+              <h1>两步找到歌，然后放进游戏。</h1>
+              <p>默认使用“自由探索”，也可以选择适合自己的难度方案。</p>
             </div>
             <button class="button primary" data-page="discover">
               现在开始找歌 <span data-icon="arrow"></span>
@@ -984,23 +958,16 @@
           <div class="help-steps">
             <article class="card">
               <b>01</b>
-              <h2>选择想听的音乐</h2>
+              <h2>选择来源与筛选条件</h2>
               <p>
-                打开“发现歌曲”，保留推荐的“在线找歌”，输入歌名或歌手。没有目标时，也可以留空浏览高评分歌曲。
+                在“发现歌曲”选择“在线找歌”，输入歌名或歌手，也可以留空。选好难度后，点击“查找符合条件的歌曲”。第一次玩可以选“新手友好”，块/秒越低通常越轻松。
               </p>
             </article>
             <article class="card">
               <b>02</b>
-              <h2>让难度适合自己</h2>
+              <h2>预览并下载</h2>
               <p>
-                点击“新手友好”，软件会按方块密度筛选。“块/秒”表示平均每秒要处理多少方块，数值越低通常越轻松。
-              </p>
-            </article>
-            <article class="card">
-              <b>03</b>
-              <h2>选中喜欢的歌再下载</h2>
-              <p>
-                在结果左侧勾选歌曲，确认右侧保存位置，再点“下载已选歌曲”。去“下载任务”查看完成进度。
+                试听并勾选喜欢的歌曲，确认保存位置和保存方式，再点“下载已选歌曲”。去“下载任务”查看进度。想换个来源或难度时，点击“调整条件”。
               </p>
             </article>
           </div>
@@ -1041,9 +1008,13 @@
           <div class="card faq">
             <h2>遇到问题时</h2>
             <details>
+              <summary>“歌曲”和“谱面”有什么区别？</summary>
+              <p>一首歌可以有多个游玩难度。至少有一个难度符合所有筛选条件，歌曲才会出现在结果中。</p>
+            </details>
+            <details>
               <summary>为什么一首歌曲也没找到？</summary>
               <p>
-                先清空关键词，在第二步点击“恢复为不限条件”。星级仅用于排位谱面；缺少数据的歌曲不会满足对应数值条件。还可以增加检索页数。
+                点击“调整条件”，清空关键词，再点击“恢复为不限条件”。星级仅用于排位谱面，缺少数据的歌曲不会满足对应数值条件。还可以增加检索页数。
               </p>
             </details>
             <details>
@@ -1070,7 +1041,7 @@
             <details>
               <summary>旧版功能都放在哪里？</summary>
               <p>
-                常用搜索、筛选、下载、缓存与歌单功能已整合。高级条件在第二步展开；旧配置和三个原版程序在“设置与工具”。旧站点页面若无法解析，可从网站下载
+                在“发现歌曲”第一步展开“高级筛选”。旧配置和三个原版程序在“设置与工具”。旧站点页面若无法解析，可从网站下载
                 .bplist 再导入。
               </p>
             </details>
@@ -1088,7 +1059,7 @@
       </main>
       <footer class="statusbar">
         <span id="statusMessage" role="status" aria-live="polite"
-          >准备就绪 · 从“选择歌曲来源”开始</span
+          >准备就绪 · 请选择歌曲来源与筛选条件</span
         ><button class="text-button" data-page="downloads" id="footerQueue">
           没有进行中的下载
         </button>

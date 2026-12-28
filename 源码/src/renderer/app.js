@@ -53,8 +53,8 @@ const model = {
 const sourceCopy = {
   online: [
     "你想听什么？",
-    "输入歌名、歌手或关键词，例如：周杰伦",
-    "也可以留空，浏览 BeatSaver 上的高评分歌曲。",
+    "输入歌名、歌手或关键词",
+    "留空可浏览 BeatSaver 高评分歌曲。",
   ],
   playlist: [
     "选择你的歌曲列表",
@@ -78,7 +78,7 @@ const sourceCopy = {
   ],
   scoresaber: [
     "按 ScoreSaber 排位曲找歌",
-    "无需输入文字；下一步可填写最低和最高星级",
+    "无需输入文字，可在筛选条件中设置星级",
     "直接读取排位榜单，再获取对应的 BeatSaver 歌曲。星级单位是星，不是块/秒。",
   ],
   beastsaber: [
@@ -136,11 +136,10 @@ function goPage(page) {
 }
 function step(number) {
   if (model.busy) return;
-  if (number === 2) checkSource();
   model.step = number;
   $("page-discover").dataset.currentStep = String(number);
-  for (let i = 1; i <= 3; i++)
-    $("step-" + i).classList.toggle("hidden", i !== number);
+  $("step-1").classList.toggle("hidden", number !== 1);
+  $("step-2").classList.toggle("hidden", number !== 2);
   document.querySelectorAll(".step").forEach((el) => {
     const n = Number(el.dataset.step);
     el.classList.toggle("active", n === number);
@@ -148,7 +147,7 @@ function step(number) {
     if (n === number) el.setAttribute("aria-current", "step");
     else el.removeAttribute("aria-current");
   });
-  if (number === 3) renderResults();
+  if (number === 2) renderResults();
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 function selectSource(source, { preserve = false } = {}) {
@@ -172,6 +171,10 @@ function selectSource(source, { preserve = false } = {}) {
     !["playlist", "cache"].includes(source),
   );
   $("quickChips").classList.toggle("hidden", source !== "online");
+  if (source === "scoresaber" && !preserve && $("rankedFilter").value !== "yes") {
+    $("rankedFilter").value = "yes";
+    clearPresetSelection();
+  }
   if (["cache", "scoresaber", "beastsaber"].includes(source))
     document.querySelector(".more-sources").open = true;
 }
@@ -181,7 +184,7 @@ function checkSource() {
     ["playlist", "mapper", "manual", "beastsaber"].includes(model.source) &&
     !input
   ) {
-    step(1);
+    if (model.step !== 1) step(1);
     $("sourceInput").focus();
     throw new Error(
       "请先" +
@@ -206,7 +209,7 @@ function collectConfig() {
   ]) {
     const value = Number($(id).value);
     if (!Number.isSafeInteger(value) || value < 1 || value > max) {
-      step(2);
+      if (model.step !== 1) step(1);
       $(id).focus();
       throw new Error(`${label}请填写 1–${max} 之间的整数`);
     }
@@ -288,7 +291,7 @@ function renderResults() {
         ...{
           idle: [
             "准备好发现新音乐了吗？",
-            "完成前两步后，点击“查找符合条件的歌曲”。",
+            "点击“调整条件”选择来源和筛选条件，或直接点击“开始查找”。",
           ],
           running: [
             "正在查找歌曲",
@@ -763,7 +766,7 @@ async function scanLibrary(folders) {
 function setBusy(busy, editingPlaylist = false) {
   model.busy = busy;
   document
-    .querySelectorAll('#step-1 button,#step-2 button,.step,[data-step="2"]')
+    .querySelectorAll("#step-1 button, [data-step]")
     .forEach((el) => (el.disabled = busy));
   $("importPlaylist").disabled = busy;
   $("mergePlaylist").disabled = busy;
@@ -776,13 +779,14 @@ function setBusy(busy, editingPlaylist = false) {
 }
 async function runSearch() {
   if (model.busy) return;
+  $("filterError").classList.add("hidden");
   const config = collectConfig(),
     errors = filterIssues(config.filters);
-  $("filterError").classList.add("hidden");
   if (errors.length) {
+    if (model.step !== 1) step(1);
     $("filterError").textContent = errors.join("；");
     $("filterError").classList.remove("hidden");
-    step(2);
+    $("filterError").scrollIntoView({ block: "nearest" });
     return;
   }
   if (config.filters.cover.enabled)
@@ -791,7 +795,7 @@ async function runSearch() {
   model.selected = new Set();
   model.tablePages.results = 0;
   model.searchState = "running";
-  step(3);
+  step(2);
   setBusy(true);
   $("resultsTitle").textContent = "正在查找符合条件的歌曲…";
   $("resultsHint").textContent = "查找结束后，可勾选歌曲并下载。";
@@ -1005,8 +1009,7 @@ document.addEventListener("change", (event) => {
       )
       ?.focus();
   }
-  if (el.closest("#step-2") && !el.matches("[data-preset]"))
-    clearPresetSelection();
+  if (el.closest(".filter-options, #advancedFilters")) clearPresetSelection();
 });
 document.addEventListener(
   "error",
@@ -1021,14 +1024,6 @@ document.addEventListener(
   true,
 );
 
-on("toFilters", "click", () => {
-  checkSource();
-  if (model.source === "scoresaber") {
-    $("rankedFilter").value = "yes";
-    clearPresetSelection();
-  }
-  step(2);
-});
 on("browseSource", "click", async () => {
   const file = await api("pick", {
     kind: model.source === "cache" ? "cache" : "playlist",
@@ -1036,7 +1031,11 @@ on("browseSource", "click", async () => {
   if (file) $("sourceInput").value = file;
 });
 on("sourceInput", "keydown", (event) => {
-  if (event.key === "Enter") $("toFilters").click();
+  if (event.key === "Enter" && !event.isComposing) $("findSongs").click();
+});
+on("advancedFilters", "toggle", (event) => {
+  const panel = event.currentTarget;
+  panel.querySelector("summary b").textContent = panel.open ? "收起" : "展开";
 });
 on("resetFilters", "click", () => {
   showFilters(defaultFilters());
@@ -1556,8 +1555,9 @@ on("importCache", "click", async () => {
     model.drafts.cache = file;
     selectSource("cache", { preserve: true });
     showFilters(defaultFilters());
+    clearPresetSelection();
     goPage("discover");
-    step(2);
+    step(1);
     toast("缓存来源已选择，点击“查找符合条件的歌曲”读取");
   }
 });
@@ -1621,7 +1621,7 @@ window.beatspider.onEvent((event) => {
 async function initialize() {
   mountIcons();
   initializeFilterForm();
-  showFilters(presetFilters("beginner"));
+  showFilters(presetFilters("all"));
   selectSource("online", { preserve: true });
   model.snapshot = await api("init");
   model.directories = model.snapshot.settings.libraryFolders.map((folder) => ({

@@ -1,11 +1,14 @@
 /* Discover workflow, collections, tools, and responsive layouts. */
+main:has(> #page-discover:not(.hidden)) {
+  padding-block: 18px;
+}
 .stepper {
   display: flex;
-  padding: 19px 23px;
+  padding: 13px 23px;
   background: #fff;
   border: 1px solid #e1e8e3;
   border-radius: 13px;
-  margin-bottom: 24px;
+  margin-bottom: 14px;
   box-shadow: 0 4px 12px #223d2c03;
 }
 .step {
@@ -70,31 +73,39 @@
   box-shadow: 0 4px 12px #223d2c03;
 }
 .wizard-panel {
-  padding: 25px 27px;
+  display: grid;
+  grid-template-columns: clamp(258px, 31%, 360px) minmax(0, 1fr);
+  column-gap: 22px;
+  padding: 14px 24px 0;
+}
+.filter-options {
+  border-left: 1px solid #e7edeb;
+  padding-left: 22px;
+}
+.wizard-panel > :is(.advanced, .notice, .panel-footer) {
+  grid-column: 1 / -1;
 }
 .section-heading {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
-  margin-bottom: 23px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
 }
-.section-heading p {
-  font-size: 14px;
-  margin-top: 6px;
+.section-heading .button {
+  padding-inline: 6px;
 }
 .source-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
 }
 .source-card {
   display: flex;
   align-items: center;
-  position: relative;
   text-align: left;
-  gap: 13px;
-  padding: 19px 17px;
+  gap: 10px;
+  padding: 8px 12px;
+  line-height: 1.45;
   border: 1px solid #e1e8e1;
   border-radius: 11px;
   background: #fff;
@@ -116,8 +127,8 @@
   background: #e6f2e7;
   color: #3c7e55;
   border-radius: 9px;
-  width: 39px;
-  height: 39px;
+  width: 34px;
+  height: 34px;
   flex: none;
 }
 .source-symbol svg {
@@ -144,7 +155,7 @@
   display: block;
   font-size: 13px;
   color: #677668;
-  margin-top: 5px;
+  margin-top: 1px;
   font-weight: 400;
 }
 .source-card em {
@@ -158,59 +169,38 @@
   margin-left: 7px;
 }
 .radio-dot {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-left: auto;
   border: 1px solid #d5dfd5;
   border-radius: 50%;
-  position: absolute;
-  right: 16px;
-  top: 19px;
 }
 .selected .radio-dot {
   border: 4px solid #3c946a;
   background: #fff;
 }
 .more-sources {
-  margin-top: 17px;
+  margin-top: 12px;
   font-size: 13px;
   color: #617768;
 }
 .more-sources summary {
   cursor: pointer;
   width: fit-content;
+  text-wrap: balance;
 }
 .extra-sources {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 16px;
-}
-.extra-sources .source-card {
-  padding: 15px 12px;
-  gap: 8px;
-}
-.extra-sources .source-symbol {
-  width: 30px;
-  height: 30px;
-}
-.extra-sources .radio-dot {
-  right: 9px;
-  top: 12px;
-  width: 12px;
-  height: 12px;
-}
-.extra-sources .source-card strong {
-  font-size: 13px;
-}
-.extra-sources .source-card small {
-  font-size: 13px;
+  margin-top: 10px;
 }
 .source-input-block {
-  padding: 25px 0 24px;
-  margin-top: 15px;
+  padding-top: 11px;
+  margin-top: 11px;
   border-top: 1px solid #edf1ed;
 }
 .source-input-block > label {
   font-size: 14px;
-  margin-bottom: 11px;
+  margin-bottom: 8px;
 }
 .input-with-button {
   display: flex;
@@ -218,13 +208,13 @@
   position: relative;
 }
 .input-with-button input {
-  padding: 13px 15px 13px 42px;
+  padding: 10px 12px 10px 38px;
   background: #fbfcfb;
 }
 .input-icon {
   position: absolute;
-  left: 14px;
-  top: 15px;
+  left: 12px;
+  align-self: center;
   color: #617669;
 }
 .input-icon svg {
@@ -240,14 +230,15 @@
 }
 .quick-chips {
   display: flex;
-  gap: 8px;
-  margin-top: 15px;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
   font-size: 13px;
   align-items: center;
   color: #637569;
 }
 .quick-chips button {
-  padding: 4px 12px;
+  padding: 4px;
   border: 1px solid #e4ebe3;
   border-radius: 6px;
   background: #f9fbf7;
@@ -285,13 +276,12 @@
   justify-content: space-between;
   align-items: center;
   border-top: 1px solid #edf1ed;
-  padding-top: 20px;
-  margin-top: 23px;
+  padding: 14px 0;
+  margin-top: 16px;
   position: sticky;
   bottom: 38px;
   z-index: 2;
   background: #fff;
-  padding-bottom: 16px;
   box-shadow: 0 -10px 18px -18px #21373580;
 }
 .panel-footer > .muted {
@@ -309,27 +299,30 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  margin-bottom: 26px;
 }
 .preset-card {
-  padding: 17px 9px;
-  text-align: left;
+  padding: 10px 4px;
   border: 1px solid #e3e9e1;
   border-radius: 10px;
   background: white;
 }
 .preset-card > span {
-  display: block;
-  font-size: 20px;
-  margin-bottom: 9px;
+  font-size: 17px;
+  margin-right: 6px;
+  vertical-align: middle;
 }
 .preset-card strong {
-  display: block;
   font-size: 14px;
+  vertical-align: middle;
 }
 .preset-card small {
+  display: block;
+  margin-top: 3px;
   font-size: 13px;
   color: #637564;
+}
+.preset-card:hover {
+  border-color: #8fbea0;
 }
 .preset-card.selected {
   background: #f2f9ee;
@@ -337,8 +330,8 @@
 }
 .filter-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
 }
 .range-field label {
   display: flex;
@@ -370,7 +363,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  margin-top: 22px;
+  margin-top: 16px;
 }
 .filter-select-row label {
   font-size: 14px;
@@ -378,17 +371,23 @@
 .filter-select-row select {
   font-size: 14px;
 }
+.filter-options :is(input, select) {
+  padding-block: 8px;
+}
+.filter-options .filter-select-row {
+  margin-top: 12px;
+}
 .advanced {
   border: 1px solid #e5ebe2;
   border-radius: 9px;
-  margin-top: 25px;
+  margin-top: 14px;
 }
 .advanced > summary {
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
-  padding: 15px 17px;
+  padding: 12px 16px;
   color: #587850;
   list-style: none;
 }
@@ -476,7 +475,10 @@
 }
 .search-limits {
   border-top: 1px solid #eaf0e5;
-  padding-top: 19px;
+  padding-top: 12px;
+}
+#filterError {
+  margin: 14px 0 0;
 }
 .notice {
   display: flex;
@@ -527,10 +529,10 @@
   }
 }
 .preset-help {
-  margin: -10px 0 24px;
+  margin: 10px 0 14px;
   font-size: 13px;
   color: #536b63;
-  line-height: 1.9;
+  line-height: 1.7;
 }
 .results-toolbar {
   display: flex;
@@ -1234,7 +1236,7 @@
 }
 .help-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 19px;
   margin-bottom: 23px;
 }
@@ -1509,14 +1511,8 @@ dialog::backdrop {
   .brand {
     font-size: 19px;
   }
-  .hero h1 {
-    font-size: 25px;
-  }
-  .hero-art {
-    width: 120px;
-  }
   .stepper {
-    padding: 17px;
+    padding: 12px 17px;
   }
   .step {
     gap: 9px;
@@ -1525,10 +1521,17 @@ dialog::backdrop {
     margin-right: 15px;
   }
   .source-card {
-    padding: 17px 13px;
+    padding-inline: 9px;
+    gap: 8px;
   }
-  .source-card small {
-    font-size: 13px;
+  .filter-options {
+    padding-left: 15px;
+  }
+  .filter-options .filter-select-row {
+    gap: 9px;
+  }
+  .filter-options select {
+    padding-inline: 6px;
   }
   .results-layout {
     grid-template-columns: minmax(0, 1fr) 240px;
@@ -1555,26 +1558,12 @@ dialog::backdrop {
     gap: 11px;
   }
   .wizard-panel {
-    padding: 23px;
-  }
-  .preset-card small {
-    font-size: 13px;
+    padding-inline: 16px;
+    column-gap: 15px;
   }
 }
 
 /* Allow wider controls and readable labels at the minimum desktop window size. */
-.source-card {
-  padding-right: 35px;
-}
-.source-card > span:not(.source-symbol) {
-  min-width: 0;
-}
-.extra-sources {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.extra-sources .source-card {
-  padding-right: 28px;
-}
 .range-field label {
   gap: 6px;
   align-items: flex-start;
@@ -1673,41 +1662,65 @@ dialog::backdrop {
   display: none;
 }
 
-/* Keep the source input and the primary action visible on common laptop screens. */
+/* Leave room for both sets of controls above the sticky search action. */
 @media (max-height: 1000px) {
   .hero {
-    margin-bottom: 18px;
+    display: none;
   }
-  .hero-art {
-    height: 66px;
-  }
-  .hero .eyebrow {
-    margin-bottom: 6px;
-  }
-  .hero p {
-    margin-top: 8px;
+}
+@media (max-height: 850px) {
+  main:has(> #page-discover:not(.hidden)) {
+    padding-block: 12px;
   }
   .stepper {
-    padding-top: 16px;
-    padding-bottom: 16px;
-    margin-bottom: 18px;
+    padding-block: 10px;
+    margin-bottom: 12px;
   }
-  .wizard-panel {
-    padding: 22px 25px;
+  .step small,
+  .source-card small {
+    display: none;
   }
-  .section-heading {
-    margin-bottom: 16px;
+  .wizard-panel .source-card {
+    padding-block: 5px;
   }
-  .source-card {
-    padding-top: 14px;
-    padding-bottom: 14px;
+  .preset-help {
+    margin: 6px 0;
   }
-  .source-input-block {
-    padding-top: 16px;
+  #commonRanges {
+    row-gap: 10px;
+  }
+  .filter-options .range-field label {
+    margin-bottom: 4px;
+  }
+  .filter-options label > :is(select, input) {
+    margin-top: 4px;
+  }
+  .filter-options .filter-select-row {
+    margin-top: 8px;
+  }
+  .advanced {
     margin-top: 10px;
   }
-  .more-sources {
-    margin-top: 13px;
+  .advanced > summary {
+    padding-block: 9px;
+  }
+  .panel-footer {
+    padding-block: 10px;
+    margin-top: 10px;
+  }
+}
+@media (max-width: 1000px) {
+  .wizard-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .source-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filter-options {
+    padding: 14px 0 0;
+    margin-top: 16px;
+    border: 0;
+    border-top: 1px solid #e7edeb;
   }
 }
 
