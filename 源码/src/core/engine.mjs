@@ -219,7 +219,7 @@ export class Engine extends EventEmitter {
       cacheCount: this.maps.size,
       libraryCount: this.library.length,
       lastConfig: this.lastConfig,
-      version: "4.1.0",
+      version: "4.2.0",
       fields: RANGE_FIELDS,
     };
   }
