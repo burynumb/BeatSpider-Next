@@ -7,7 +7,9 @@ const {
   net,
   Menu,
   screen,
+  protocol,
 } = require("electron");
+const { createArcViewer } = require("./arc-viewer.cjs");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
@@ -19,6 +21,11 @@ const root = app.isPackaged
   ? path.resolve(path.dirname(process.execPath), "..")
   : path.resolve(__dirname, "../../..");
 const dataDir = path.join(root, app.isPackaged ? "用户数据" : "开发数据");
+const viewer = createArcViewer(path.join(root, "程序", "resources", "ArcViewer"));
+protocol.registerSchemesAsPrivileged([{
+  scheme: "beatspider-viewer",
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+}]);
 // Keep Chromium's caches and localStorage together, away from business data.
 require("node:fs").mkdirSync(path.join(dataDir, "界面状态"), {
   recursive: true,
@@ -95,12 +102,12 @@ async function pick(args = {}) {
     return result.canceled ? null : result.filePath;
   }
   const folder = args.kind === "folder";
-  const multiple = folder && args.multiple === true;
+  const multiple = (folder || args.kind === "playlist") && args.multiple === true;
   const result = await dialog.showOpenDialog(win, {
     title: args.title || (folder ? "选择文件夹" : "选择文件"),
     defaultPath: args.defaultPath || root,
     properties: multiple
-      ? ["openDirectory", "multiSelections"]
+      ? [folder ? "openDirectory" : "openFile", "multiSelections"]
       : folder
         ? ["openDirectory", "createDirectory"]
         : ["openFile"],
@@ -135,6 +142,49 @@ async function dispatch(method, args = {}) {
       return pick(args);
     case "scan":
       return engine.scan(args.folders ?? args.folder);
+    case "previewSong":
+      return engine.previewSong(args);
+    case "prepareViewer":
+      return viewer.prepare(engine.previewSource(args));
+    case "releaseViewer":
+      return viewer.release(args.token);
+    case "deleteLibrarySongs":
+      return engine.deleteLibrarySongs(
+        args.selections,
+        (file) => shell.trashItem(file),
+        async ({ targets, count }) => {
+          const zips = targets.filter((s) => s.type === "zip").length;
+          const paths = targets.slice(0, 4).map((s) => s.path);
+          if (targets.length > paths.length)
+            paths.push(`另有 ${targets.length - paths.length} 份`);
+          const choice = await dialog.showMessageBox(win, {
+            type: "warning",
+            title: "删除本地歌曲",
+            message: `将所选 ${count} 首歌曲的 ${targets.length} 份本地文件移到回收站？`,
+            detail:
+              `${zips} 个 ZIP、${targets.length - zips} 个完整歌曲文件夹。\n` +
+              "歌单文件会保留。删除最后一份副本后，这首歌将无法在本地播放。\n\n" +
+              paths.join("\n"),
+            buttons: ["取消", "移到回收站"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return choice.response === 1;
+        },
+      );
+    case "revealSong": {
+      const known = engine.library.some((song) =>
+        song.localSources?.some((source) => source.path === args.path),
+      );
+      if (!known) throw new Error("该位置不在当前曲库中，请重新扫描");
+      try {
+        await fs.access(args.path);
+      } catch {
+        throw new Error("歌曲已移动或无法访问，请重新扫描曲库");
+      }
+      shell.showItemInFolder(args.path);
+      return true;
+    }
     case "search":
       return engine.search(args);
     case "cancelSearch":
@@ -252,6 +302,7 @@ async function dispatch(method, args = {}) {
 }
 app.whenReady().then(async () => {
   try {
+    protocol.handle("beatspider-viewer", viewer.handle);
     const { Engine } = await import("../core/engine.mjs");
     engine = new Engine({
       root,
@@ -285,7 +336,8 @@ app.whenReady().then(async () => {
         win.webContents.send("engine:event", value);
     });
     ipcMain.handle("engine:invoke", async (event, method, args) => {
-      if (event.sender !== win.webContents) throw new Error("未授权的窗口");
+      if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
+        throw new Error("未授权的窗口");
       try {
         return { ok: true, value: await dispatch(method, args) };
       } catch (e) {
@@ -293,6 +345,13 @@ app.whenReady().then(async () => {
       }
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame) viewer.release();
+    });
+    win.webContents.on("will-frame-navigate", (event) => {
+      if (!event.isMainFrame && !event.url.startsWith("beatspider-viewer://player/index.html?"))
+        event.preventDefault();
+    });
     win.webContents.on("will-navigate", (event, url) => {
       if (
         url !==

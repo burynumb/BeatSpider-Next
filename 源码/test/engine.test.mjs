@@ -19,6 +19,7 @@ import {
 test("本地 ZIP 复制、原目录打包、自动解压和已有文件跳过", async (t) => {
   const { engine, base, root } = await engineFor(t),
     source = await writeSong(path.join(base, "来源"));
+  await engine.saveSettings({ skipExisting: false });
   const map = await readSong(source);
   engine.maps.set(map.id, map);
   assert.equal(
@@ -73,7 +74,12 @@ test("临时切换下载方式和目录时，解压位置按任务确定，兼�
   assert.deepEqual(await fs.readdir(output), [name]);
 
   await engine.saveSettings({ keepZip: false });
-  await engine.enqueue([map.id], { output, keepZip: true, extract: true });
+  await engine.enqueue([map.id], {
+    output,
+    keepZip: true,
+    extract: true,
+    skipExisting: false,
+  });
   await settled(engine);
   const both = engine.queue[1];
   const subfolder = path.join(output, "已解压");

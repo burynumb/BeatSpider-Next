@@ -11,6 +11,8 @@
     "start": "electron .",
     "test": "node --test test/*.test.mjs",
     "check": "node scripts/check.mjs",
+    "viewer": "node scripts/prepare-viewer.mjs",
+    "prepackage": "npm run viewer",
     "package": "node scripts/package.mjs"
   },
   "dependencies": {

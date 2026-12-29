@@ -89,6 +89,7 @@ main:has(> #page-discover:not(.hidden)) {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  min-height: 37px;
   gap: 8px;
   margin-bottom: 9px;
 }
@@ -220,6 +221,54 @@ main:has(> #page-discover:not(.hidden)) {
 .input-icon svg {
   width: 18px;
   height: 18px;
+}
+.playlist-source-summary,
+.playlist-source-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.playlist-source-summary {
+  flex: 1;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+.playlist-source-summary .button {
+  padding-inline: 5px;
+  font-size: 13px;
+}
+.playlist-source-summary:not(.hidden) + .button {
+  padding-inline: 12px;
+}
+.playlist-source-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 3px;
+  max-height: 150px;
+  overflow-y: auto;
+  border: 1px solid #dce5e1;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.playlist-source-list li {
+  padding: 2px 0 2px 8px;
+}
+.playlist-source-list li + li {
+  border-top: 1px solid #edf1ed;
+}
+.playlist-source-list svg {
+  color: #5272a1;
+  width: 17px;
+}
+.playlist-source-list span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.playlist-source-list .icon-button {
+  border: 0;
+  font-size: 18px;
 }
 .field-hint {
   font-size: 13px;
@@ -825,22 +874,8 @@ main:has(> #page-discover:not(.hidden)) {
   padding: 11px 9px;
   margin-top: 9px;
 }
-.download-note {
-  font-size: 13px;
-  line-height: 2.1;
-  margin: 17px 0;
-  color: #647657;
-}
-.download-note span {
-  display: inline-block;
-  margin-right: 5px;
-  vertical-align: middle;
-}
-.download-note svg {
-  width: 11px;
-  height: 11px;
-}
 .download-card > .text-button {
+  margin-top: 18px;
   font-size: 13px;
 }
 .page-heading {
@@ -906,7 +941,8 @@ main:has(> #page-discover:not(.hidden)) {
 }
 .library-summary {
   display: flex;
-  gap: 15px;
+  flex-wrap: wrap;
+  gap: 10px 15px;
   align-items: center;
   margin: 24px 0 14px;
   font-size: 13px;
@@ -916,14 +952,51 @@ main:has(> #page-discover:not(.hidden)) {
   margin-left: 6px;
   color: #087961;
 }
-#librarySource {
-  width: min(40%, 360px);
+.library-summary select {
+  width: auto;
   padding: 8px 11px;
+}
+#librarySource {
+  flex: 1 1 145px;
+  max-width: min(30%, 360px);
   text-overflow: ellipsis;
 }
 #libraryTable .song-sources {
   max-width: 190px;
   min-width: 95px;
+}
+#librarySearch {
+  width: clamp(175px, calc(100vw - 900px), 220px);
+}
+#libraryCopies {
+  max-height: 44vh;
+  overflow: auto;
+  margin: 16px 0 20px;
+  border-block: 1px solid #e0e8db;
+  font-size: 13px;
+}
+#libraryCopies section {
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+}
+#libraryCopies section + section {
+  border-top: 1px solid #e8eee6;
+}
+#libraryCopies label {
+  display: grid;
+  grid-template-columns: auto 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  margin-top: 5px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+#libraryCopies label:hover,
+#libraryCopies label:has(:checked) {
+  background: #f0f7f3;
 }
 .song-sources button {
   font-size: 13px;
@@ -936,14 +1009,50 @@ main:has(> #page-discover:not(.hidden)) {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.source-details > div {
+#libraryTable .song-locations td {
+  width: auto;
+  padding: 5px 16px 8px 47px;
+  background: #f6f9f6;
+}
+.source-location {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
+  gap: 4px 10px;
+  padding: 3px 0;
+}
+.source-details .source-location {
   margin-top: 9px;
   padding: 10px 12px;
   background: #f6f9f6;
   border-radius: 8px;
 }
-.source-details p {
-  margin-top: 4px;
+.source-path {
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.source-path strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.source-location button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 13px;
+}
+.source-location svg {
+  width: 16px;
+}
+.source-error {
+  grid-column: 2 / -1;
+  color: #9a5143;
+  overflow-wrap: anywhere;
+}
+.source-error:empty {
+  display: none;
 }
 .download-overview {
   display: grid;

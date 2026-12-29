@@ -121,7 +121,12 @@ test("只解压模式读取已有 ZIP，不删除、不覆盖，重复下载跳�
   const existing = await writeSong(output, { name: fileName(map) });
   const before = await fs.readFile(existing);
   const mtime = (await fs.stat(existing)).mtimeMs;
-  await engine.saveSettings({ extract: true, keepZip: false, output });
+  await engine.saveSettings({
+    extract: true,
+    keepZip: false,
+    output,
+    skipExisting: false,
+  });
   assert.equal(engine.snapshot().extractionPath, output);
   assert.equal(engine.snapshot().zipExtractionPath, path.join(output, "已解压"));
   await engine.enqueue([map.id]);
@@ -157,7 +162,11 @@ test("只解压可复用本地 ZIP 和歌曲目录，重启保留默认值，单
     files: songFiles({ title: "另一首" }),
   });
   const { songs } = await engine.scan(source);
-  await engine.saveSettings({ extract: true, keepZip: false });
+  await engine.saveSettings({
+    extract: true,
+    keepZip: false,
+    skipExisting: false,
+  });
   await engine.enqueue(songs);
   await settled(engine);
   assert.ok(engine.queue.every((job) => job.status === "done"));

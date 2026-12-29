@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src blob:; base-uri 'none'; form-action 'none'" />
+    <title>ArcViewer</title>
+    <link rel="stylesheet" href="viewer.css" />
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="0" aria-label="ArcViewer 3D 谱面预览"></canvas>
+    <dialog id="lighting" aria-labelledby="noticeTitle" aria-describedby="noticeText">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+      </svg>
+      <h1 id="noticeTitle">闪光警告</h1>
+      <p id="noticeText">谱面中的强光、快速移动的激光和频繁闪烁可能引起不适，甚至诱发癫痫发作。如果你对闪光敏感，请先开启静态灯光。</p>
+      <label>
+        <input type="checkbox" id="staticLights" />
+        使用静态灯光
+        <span>关闭动态灯光效果</span>
+      </label>
+      <footer>
+        <button id="revise" hidden>返回修改</button>
+        <button id="continue">我已了解</button>
+      </footer>
+    </dialog>
+    <script src="ArcViewer.loader.js"></script>
+    <script type="module" src="viewer.js"></script>
+  </body>
+</html>

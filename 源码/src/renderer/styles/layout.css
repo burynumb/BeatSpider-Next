@@ -1,6 +1,7 @@
 /* Sidebar, workspace shell, and introductory header. */
 .sidebar {
   position: fixed;
+  overflow-y: auto;
   inset: 0 auto 0 0;
   width: 226px;
   background: #152d28;
@@ -103,6 +104,11 @@
   border-radius: 12px;
   padding: 16px 13px;
   margin: 20px 2px;
+}
+@media (max-height: 760px) {
+  .sidebar-tip {
+    display: none;
+  }
 }
 .sidebar-tip > span {
   color: #a7cf92;

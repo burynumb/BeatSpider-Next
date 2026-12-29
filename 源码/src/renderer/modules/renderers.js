@@ -42,6 +42,36 @@ export function sourceFolders(song) {
     ...new Set((song.localSources || []).flatMap((source) => source.folders)),
   ];
 }
+// The scanner has already merged overlapping roots into one entry per path.
+export const hasDuplicate = (song) => song.localSources?.length > 1;
+function libraryExtraction(song) {
+  // A merged song can have a ZIP as its primary file and a folder elsewhere.
+  if (!song.localSources?.length) return song.localType;
+  return song.localSources.some((s) => s.type === "directory")
+    ? "directory"
+    : "zip";
+}
+export function filterLibrarySongs(
+  songs,
+  { search = "", source = "", extraction = "", duplicatesOnly = false } = {},
+) {
+  const q = search.trim().toLowerCase();
+  const matches = (value) =>
+    String(value || "")
+      .toLowerCase()
+      .includes(q);
+  return songs.filter((song) => {
+    if (duplicatesOnly && !hasDuplicate(song)) return false;
+    if (source && !song.localSources?.some((s) => s.folders.includes(source)))
+      return false;
+    if (extraction && libraryExtraction(song) !== extraction) return false;
+    return (
+      !q ||
+      [song.name, song.mapper, song.subtitle, song.id].some(matches) ||
+      song.localSources?.some((s) => matches(s.path))
+    );
+  });
+}
 export function foldersHTML(directories, scanning) {
   if (!directories.length)
     return '<p class="muted">点击“添加文件夹”，可一次选择多个歌曲目录。</p>';
@@ -70,19 +100,48 @@ function sourceCell(song) {
   const label =
     names.slice(0, 2).join("、") +
     (names.length > 2 ? ` 等 ${names.length} 个` : "");
-  return `<td class="song-sources"><button class="text-button" data-detail="${h(song.id)}" title="${h(folders.join("\n"))}">${h(label || "查看位置")}</button></td>`;
+  const badge = hasDuplicate(song)
+    ? `<span class="tag amber">重复 · ${song.localSources.length} 份</span><br>`
+    : "";
+  const paths = song.localSources?.map((s) => s.path) || folders;
+  return `<td class="song-sources"><button class="text-button" data-detail="${h(song.id)}" title="${h(paths.join("\n"))}">${badge}${h(label || "查看位置")}</button></td>`;
+}
+function sourceLocations(song, showFolders = false) {
+  return song.localSources
+    .map(
+      (source) => `<div class="source-location">
+        <span class="tag">${source.type === "zip" ? "ZIP" : "已解压"}</span>
+        <div class="source-path">${showFolders ? `<strong>${h(source.folders.join("、"))}</strong>` : ""}${h(source.path)}</div>
+        <button class="text-button" data-reveal-song="${h(source.path)}" aria-label="在资源管理器中定位 ${h(source.path)}">${icon("folder")}定位</button>
+        <span class="source-error" role="alert"></span>
+      </div>`,
+    )
+    .join("");
 }
 function sourceDetails(song) {
   if (!song.localSources?.length)
     return song.localPath ? `<p>本地位置：${h(song.localPath)}</p>` : "";
-  return `<section class="source-details"><h3>来源目录与文件位置</h3>${song.localSources
-    .map(
-      (source) =>
-        `<div><strong>${h(source.folders.join("、"))}</strong><p><span class="tag">${source.type === "zip" ? "ZIP" : "已解压"}</span> ${h(source.path)}</p></div>`,
-    )
-    .join("")}</section>`;
+  const heading = hasDuplicate(song)
+    ? `重复歌曲位置 · 共 ${song.localSources.length} 份`
+    : "来源目录与文件位置";
+  return `<section class="source-details"><h3>${heading}</h3>${sourceLocations(song, true)}</section>`;
 }
-export function songsHTML(songs, selected, scope, page = 0) {
+function gamePreviewButton(song, className) {
+  return `<button class="${className}" data-game-preview="${h(song.id)}" aria-label="游玩预览 ${h(song.name)}">${icon("play")}游玩预览</button>`;
+}
+function songAction(song, library) {
+  if (library) return gamePreviewButton(song, "preview-action");
+  return validMedia(song.preview)
+    ? `<button class="text-button" data-preview="${h(song.id)}" aria-label="试听 ${h(song.name)}">试听</button>`
+    : `<button class="text-button" data-detail="${h(song.id)}">详情</button>`;
+}
+export function songsHTML(
+  songs,
+  selected,
+  scope,
+  page = 0,
+  showLocations = false,
+) {
   if (!songs.length)
     return emptyHTML(
       scope === "library" ? "这里还没有歌曲" : "等待下一首好歌",
@@ -102,7 +161,30 @@ export function songsHTML(songs, selected, scope, page = 0) {
       const npsText = nps.length
         ? `${Math.min(...nps).toFixed(1)}–${Math.max(...nps).toFixed(1)}`
         : "—";
-      return `<tr><td><input type="checkbox" data-select="${scope}" data-id="${h(s.id)}" aria-label="选择 ${h(s.name)}" ${selected.has(s.id) ? "checked" : ""}></td><td><div class="song-cell">${coverHTML(s)}<div class="song-copy"><button class="song-title" title="${h(s.name)}" data-detail="${h(s.id)}">${h(s.name)}</button><span class="song-subtitle">${h(s.mapper || "未知谱师")}${scope === "library" ? (s.localSources?.length > 1 ? ` · ${s.localSources.length} 份` : s.localType === "zip" ? " · ZIP" : " · 已解压") : s.local ? " · 本地" : ""}</span></div></div></td>${scope === "library" ? sourceCell(s) : ""}<td>${duration(s.duration)}<span class="song-subtitle">${s.bpm != null ? h(s.bpm) + " BPM" : ""}</span></td><td>${npsText}${s.ranked ? '<br><span class="tag amber">排位曲</span>' : ""}</td><td>${s.score != null ? `<span class="score">${(s.score * 100).toFixed(1)}%</span>` : '<span class="muted">未知</span>'}</td><td>${validMedia(s.preview) ? `<button class="text-button" data-preview="${h(s.id)}" aria-label="试听 ${h(s.name)}">试听</button>` : `<button class="text-button" data-detail="${h(s.id)}">详情</button>`}</td></tr>`;
+      const library = scope === "library";
+      const label = library
+        ? libraryExtraction(s) === "directory"
+          ? " · 已解压"
+          : " · ZIP"
+        : s.local
+          ? " · 本地"
+          : "";
+      const locations =
+        library && showLocations && hasDuplicate(s)
+          ? `<tr class="song-locations"><td colspan="7">${sourceLocations(s)}</td></tr>`
+          : "";
+      return `<tr>
+        <td><input type="checkbox" data-select="${scope}" data-id="${h(s.id)}" aria-label="选择 ${h(s.name)}" ${selected.has(s.id) ? "checked" : ""}></td>
+        <td><div class="song-cell">${coverHTML(s)}<div class="song-copy">
+          <button class="song-title" title="${h(s.name)}" data-detail="${h(s.id)}">${h(s.name)}</button>
+          <span class="song-subtitle">${h(s.mapper || "未知谱师")}${label}</span>
+        </div></div></td>
+        ${library ? sourceCell(s) : ""}
+        <td>${duration(s.duration)}<span class="song-subtitle">${s.bpm != null ? h(s.bpm) + " BPM" : ""}</span></td>
+        <td>${npsText}${s.ranked ? '<br><span class="tag amber">排位曲</span>' : ""}</td>
+        <td>${s.score != null ? `<span class="score">${(s.score * 100).toFixed(1)}%</span>` : '<span class="muted">未知</span>'}</td>
+        <td>${songAction(s, library)}</td>
+      </tr>${locations}`;
     })
     .join(
       "",
@@ -190,6 +272,12 @@ export function playlistHTML(songs, selected = new Set()) {
     )
     .join("");
 }
-export function detailsHTML(song) {
-  return `${coverHTML(song)}<h2>${h(song.name)}</h2><span class="tag">${h(song.id)}</span> <span class="tag blue">${h(song.mapper)}</span><p>${h(song.description || "本地歌曲暂无在线介绍，可在“设置与工具”中更新曲库在线信息。")}</p><table><thead><tr><th>模式 / 难度</th><th>密度</th><th>飞行速度</th><th>星级</th><th>组件</th></tr></thead><tbody>${(song.diffs || []).map((d) => `<tr><td>${h(d.characteristic)} / ${h(d.difficulty)}</td><td>${d.nps != null ? Number(d.nps).toFixed(2) : "—"}</td><td>${h(d.njs ?? "—")}</td><td>${h(d.stars ?? d.ssStars ?? "—")}</td><td>${["ne", "me", "chroma", "cinema"].filter((k) => d[k]).join(", ") || "无要求"}</td></tr>`).join("")}</tbody></table>${/^[a-f0-9]+$/i.test(song.id) ? `<button class="button secondary" data-external="https://beatsaver.com/maps/${h(song.id)}">在 BeatSaver 查看歌曲 ↗</button>` : ""}${sourceDetails(song)}`;
+export function detailsHTML(song, local = !!song.localSources?.length) {
+  const listen = validMedia(song.preview)
+    ? `<button class="button secondary" data-preview="${h(song.id)}">试听</button>`
+    : "";
+  const actions = local
+    ? `${gamePreviewButton(song, "button primary")} ${listen} `
+    : "";
+  return `${coverHTML(song)}<h2>${h(song.name)}</h2><span class="tag">${h(song.id)}</span> <span class="tag blue">${h(song.mapper)}</span><p>${h(song.description || "本地歌曲暂无在线介绍，可在“设置与工具”中更新曲库在线信息。")}</p><table><thead><tr><th>模式 / 难度</th><th>密度</th><th>飞行速度</th><th>星级</th><th>组件</th></tr></thead><tbody>${(song.diffs || []).map((d) => `<tr><td>${h(d.characteristic)} / ${h(d.difficulty)}</td><td>${d.nps != null ? Number(d.nps).toFixed(2) : "—"}</td><td>${h(d.njs ?? "—")}</td><td>${h(d.stars ?? d.ssStars ?? "—")}</td><td>${["ne", "me", "chroma", "cinema"].filter((k) => d[k]).join(", ") || "无要求"}</td></tr>`).join("")}</tbody></table>${actions}${/^[a-f0-9]+$/i.test(song.id) ? `<button class="button secondary" data-external="https://beatsaver.com/maps/${h(song.id)}">在 BeatSaver 查看歌曲 ↗</button>` : ""}${sourceDetails(song)}`;
 }

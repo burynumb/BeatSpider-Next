@@ -1,11 +1,19 @@
 import { mountIcons, icon } from "./modules/icons.js";
 import { initializePlaylistPicker } from "./modules/playlist-picker.js";
+import { chooseLibraryCopies } from "./modules/library-copies.js";
+import { openGamePreview } from "./modules/game-preview.js";
 import { newPlaylistSongs } from "../core/playlist-songs.mjs";
+import {
+  playlistInput,
+  playlistSources,
+  replacePlaylistSource,
+} from "../core/playlist-input.mjs";
 import {
   escapeHTML as h,
   songsHTML,
   foldersHTML,
-  sourceFolders,
+  filterLibrarySongs,
+  hasDuplicate,
   queueHTML,
   filterPlaylists,
   playlistListHTML,
@@ -45,6 +53,7 @@ const model = {
   tablePages: { results: 0, library: 0 },
   snapshot: null,
   busy: false,
+  checkingDownloads: false,
   scanning: false,
   searchState: "idle",
   toastTimer: null,
@@ -57,9 +66,9 @@ const sourceCopy = {
     "留空可浏览 BeatSaver 高评分歌曲。",
   ],
   playlist: [
-    "选择你的歌曲列表",
-    "选择 .bplist 文件，或粘贴 BeatSaver 歌单链接",
-    "支持 .bplist / JSON 歌单文件，以及 BeatSaver 歌单页面链接。",
+    "选择歌单（可多选）",
+    "粘贴歌单链接",
+    "按住 Ctrl 或 Shift 可多选 .bplist 和 JSON 文件，也可粘贴 BeatSaver 歌单链接。",
   ],
   mapper: [
     "你想找哪位谱师？",
@@ -150,21 +159,53 @@ function step(number) {
   if (number === 2) renderResults();
   window.scrollTo({ top: 0, behavior: "instant" });
 }
+function sourceValue() {
+  const draft = model.drafts[model.source];
+  return Array.isArray(draft) ? draft : $("sourceInput").value;
+}
+function renderSourceInput(input) {
+  const files =
+    model.source === "playlist" &&
+    (Array.isArray(input) || /^(?:[a-z]:[\\/]|\\\\)/i.test(input))
+      ? playlistSources(input)
+      : [];
+  const picked = files.length > 0;
+  const text = Array.isArray(input) ? "" : String(input || "");
+  model.drafts[model.source] = picked ? files : text;
+  $("sourceInput").value = picked ? "" : text;
+  for (const id of ["sourceLabel", "sourceIcon", "sourceInput"])
+    $(id).classList.toggle("hidden", picked);
+  $("browseSource").textContent = picked ? "继续添加" : "选择文件";
+  $("playlistSourceSummary").classList.toggle("hidden", !picked);
+  $("playlistSourceCount").textContent = picked
+    ? `已选 ${files.length} 个歌单`
+    : "";
+  $("playlistSources").classList.toggle("hidden", !picked);
+  $("playlistSources").innerHTML = files
+    .map((file, i) => {
+      const name = h(file.split(/[\\/]/).at(-1));
+      return `<li title="${h(file)}">${icon("list")}<span>${name}</span>
+        <button class="icon-button" data-remove-source="${i}" aria-label="移除 ${name}" title="从本次选择中移除">×</button></li>`;
+    })
+    .join("");
+  $("sourceHint").textContent = picked
+    ? "按顺序查找并去重，共用结果上限。"
+    : sourceCopy[model.source][2];
+}
 function selectSource(source, { preserve = false } = {}) {
   if (!sourceCopy[source])
     throw new Error("这份配置使用了不支持的歌曲来源，请重新选择来源");
-  if (!preserve) model.drafts[model.source] = $("sourceInput").value;
+  if (!preserve) model.drafts[model.source] = sourceValue();
   model.source = source;
   document.querySelectorAll("[data-source]").forEach((el) => {
     const selected = el.dataset.source === source;
     el.classList.toggle("selected", selected);
     el.setAttribute("aria-pressed", String(selected));
   });
-  const [label, placeholder, hint] = sourceCopy[source];
+  const [label, placeholder] = sourceCopy[source];
   $("sourceLabel").textContent = label;
   $("sourceInput").placeholder = placeholder;
-  $("sourceHint").textContent = hint;
-  $("sourceInput").value = model.drafts[source] || "";
+  renderSourceInput(model.drafts[source]);
   $("sourceInput").disabled = source === "scoresaber";
   $("browseSource").classList.toggle(
     "hidden",
@@ -179,7 +220,9 @@ function selectSource(source, { preserve = false } = {}) {
     document.querySelector(".more-sources").open = true;
 }
 function checkSource() {
-  const input = $("sourceInput").value.trim();
+  const value = sourceValue();
+  if (Array.isArray(value)) return playlistInput(value);
+  const input = value.trim();
   if (
     ["playlist", "mapper", "manual", "beastsaber"].includes(model.source) &&
     !input
@@ -189,7 +232,7 @@ function checkSource() {
     throw new Error(
       "请先" +
         {
-          playlist: "选择一个歌单文件或粘贴歌单链接",
+          playlist: "选择歌单文件或粘贴歌单链接",
           mapper: "填写谱师名字或 ID",
           manual: "填写歌曲 ID 或链接",
           beastsaber: "粘贴页面或歌单链接",
@@ -252,24 +295,11 @@ function filterIssues(filters) {
 
 // Rendering reads the model; it never starts downloads or changes files.
 function filteredLibrary() {
-  const q = $("librarySearch").value.trim().toLowerCase();
-  const source = $("librarySource").value;
-  return model.library.filter((s) => {
-    if (source && !sourceFolders(s).includes(source)) return false;
-    return (
-      !q ||
-      [
-        s.name,
-        s.mapper,
-        s.subtitle,
-        s.id,
-        ...(s.localSources || []).map((file) => file.path),
-      ].some((v) =>
-        String(v || "")
-          .toLowerCase()
-          .includes(q),
-      )
-    );
+  return filterLibrarySongs(model.library, {
+    search: $("librarySearch").value,
+    source: $("librarySource").value,
+    extraction: $("libraryExtraction").value,
+    duplicatesOnly: $("libraryDuplicatesOnly").checked,
   });
 }
 function lookup(id) {
@@ -314,7 +344,9 @@ function renderResults() {
       );
   $("resultSelection").textContent = `已选 ${model.selected.size} 首`;
   $("downloadSelectedCount").textContent = model.selected.size;
-  $("downloadSelected").disabled = !model.selected.size || model.busy;
+  $("downloadSelected").disabled =
+    !model.selected.size || model.busy || model.checkingDownloads;
+  updateSkipHint();
   $("exportResults").disabled = !model.selected.size || model.busy;
   $("addResultsToPlaylist").disabled = !model.selected.size || model.busy;
   $("selectAllResults").checked =
@@ -356,7 +388,12 @@ function renderFolders() {
   $("settingLibrary").title = folders.join("\n");
   $("refreshLibrary").disabled = model.scanning || !folders.length;
   $("chooseLibrary").disabled = model.scanning;
+  updateLibraryDeleteButton();
   updateFolderSelection();
+}
+function updateLibraryDeleteButton() {
+  $("deleteLibrarySongs").disabled =
+    model.scanning || !model.librarySelected.size;
 }
 function renderLibrary() {
   const songs = filteredLibrary();
@@ -366,11 +403,12 @@ function renderLibrary() {
         model.librarySelected,
         "library",
         model.tablePages.library,
+        $("libraryDuplicatesOnly").checked,
       )
     : model.library.length
       ? emptyHTML(
           "没有找到匹配的本地歌曲",
-          "可切换到全部来源目录，或清空搜索文字后再试。",
+          "试试选择“全部解压状态”和“全部来源目录”、取消“仅看重复”或清空搜索框。",
           "search",
         )
       : songsHTML([], model.librarySelected, "library");
@@ -387,6 +425,7 @@ function renderLibrary() {
     !$("selectAllLibrary").checked;
   $("exportLibrary").disabled = !model.librarySelected.size;
   $("addLibraryPlaylist").disabled = !model.librarySelected.size;
+  updateLibraryDeleteButton();
   $("unpackLibrary").disabled = !model.library.some(
     (s) => model.librarySelected.has(s.id) && s.localType === "zip",
   );
@@ -577,7 +616,8 @@ function updatePlaylistSelection() {
     $(id).classList.toggle("hidden", !count);
     $(id).disabled = !count || model.busy;
   }
-  $("downloadPlaylist").disabled = !total || model.busy;
+  $("downloadPlaylist").disabled =
+    !total || model.busy || model.checkingDownloads;
   $("playlistDownloadLabel").textContent = count ? "下载已选" : "下载歌单";
 }
 function renderPlaylist() {
@@ -676,6 +716,23 @@ async function addSongsToPlaylist(songs, target) {
 function downloadOptions(mode) {
   return { extract: mode !== "zip", keepZip: mode !== "folder" };
 }
+function updateSkipHint() {
+  const hint = $("skipExistingHint");
+  if (model.checkingDownloads) {
+    hint.textContent = "正在核对本地文件，请稍候…";
+    return;
+  }
+  if (!$("skipExisting").checked) {
+    hint.textContent = "优先复制或解压曲库中的歌曲，保留原文件。";
+    return;
+  }
+  const local = playlistDownloadSongs.length
+    ? playlistDownloadSongs.filter((s) => s.local).length
+    : model.results.filter((s) => s.local && model.selected.has(s.id)).length;
+  hint.textContent =
+    (local ? `所选歌曲中，曲库已有 ${local} 首。` : "") +
+    "入队前检查曲库、保存位置和解压目录。";
+}
 function updateDownloadHint() {
   const mode = $("downloadMode").value;
   const path =
@@ -701,7 +758,12 @@ function syncSettings(resetMode = false) {
     $(id).value = s[key] || "";
   $("settingExtract").value =
     s.keepZip === false ? "folder" : s.extract ? "both" : "zip";
-  if (resetMode) $("downloadMode").value = $("settingExtract").value;
+  $("settingSkipExisting").checked = s.skipExisting !== false;
+  if (resetMode) {
+    $("downloadMode").value = $("settingExtract").value;
+    $("skipExisting").checked = $("settingSkipExisting").checked;
+    updateSkipHint();
+  }
   $("outputPath").textContent = s.output;
   $("outputPath").title = s.output;
   $("cacheCount").textContent = model.snapshot.cacheCount;
@@ -710,7 +772,7 @@ function syncSettings(resetMode = false) {
 async function saveSettings(part) {
   const settings = await api("settings", part);
   model.snapshot.settings = settings;
-  syncSettings("extract" in part || "keepZip" in part);
+  syncSettings("extract" in part || "keepZip" in part || "skipExisting" in part);
   return settings;
 }
 function refreshLocalSources() {
@@ -727,7 +789,38 @@ function refreshLocalSources() {
     song.localSources = current?.localSources;
   }
   if (model.results.length) renderResults();
+  else updateSkipHint();
   if (model.page === "playlist") renderPlaylist();
+}
+function applyLibraryScan(result, resetFilters = false) {
+  model.directories = result.directories;
+  model.library = result.songs;
+  model.librarySelected = new Set();
+  model.tablePages.library = 0;
+  if (resetFilters) {
+    $("librarySource").value = "";
+    $("libraryExtraction").value = "";
+    $("librarySearch").value = "";
+  }
+  const repeated = result.songs.filter(hasDuplicate).length;
+  $("libraryDuplicatesOnly").disabled = !repeated;
+  if (!repeated) $("libraryDuplicatesOnly").checked = false;
+  $("libraryDuplicates").textContent = repeated
+    ? `全库 ${repeated} 首重复 · 额外 ${result.duplicates} 份`
+    : "未发现重复歌曲";
+  $("libraryDuplicates").className = repeated ? "tag amber" : "muted";
+  refreshLocalSources();
+  renderLibrary();
+  $("libraryErrors").textContent = result.errors.length
+    ? `${result.errors.length} 个文件或目录未能读取：` +
+      result.errors
+        .slice(0, 5)
+        .map((e) => e.path + "（" + e.error + "）")
+        .join("；")
+    : "";
+  status(
+    `本地曲库已就绪 · ${result.directories.length} 个目录 · ${result.songs.length} 首歌曲${repeated ? " · " + repeated + " 首重复" : ""}${result.errors.length ? " · 部分内容未能读取" : ""}`,
+  );
 }
 async function scanLibrary(folders) {
   if (model.scanning) throw new Error("正在扫描曲库，请等待扫描结束");
@@ -736,27 +829,7 @@ async function scanLibrary(folders) {
   status("正在扫描本地曲库…");
   try {
     const result = await api("scan", { folders });
-    model.directories = result.directories;
-    model.library = result.songs;
-    model.librarySelected = new Set();
-    model.tablePages.library = 0;
-    if (folders) {
-      $("librarySource").value = "";
-      $("librarySearch").value = "";
-    }
-    refreshLocalSources();
-    renderLibrary();
-    $("libraryDuplicates").textContent = `已合并 ${result.duplicates} 个重复项`;
-    $("libraryErrors").textContent = result.errors.length
-      ? `${result.errors.length} 个文件或目录未能读取：` +
-        result.errors
-          .slice(0, 5)
-          .map((e) => e.path + "（" + e.error + "）")
-          .join("；")
-      : "";
-    status(
-      `本地曲库已就绪 · ${result.directories.length} 个目录 · ${result.songs.length} 首歌曲${result.errors.length ? " · 部分内容未能读取" : ""}`,
-    );
+    applyLibraryScan(result, !!folders);
     return result;
   } finally {
     model.scanning = false;
@@ -819,7 +892,7 @@ async function runSearch() {
       `已读取 ${result.scanned} 首 · ${result.cancelled ? "仅展示停止前已找到的结果" : result.truncated ? "已达到数量或页数上限，可调整条件继续查找" : "本次搜索完成"}${result.songs.length ? " · 勾选后再下载" : ""}`;
     if (result.warnings.length || !result.songs.length) {
       $("searchNotice").textContent = result.warnings.length
-        ? `部分歌曲未能读取：${result.warnings.slice(0, 3).join("；")}`
+        ? `部分内容未能读取：${result.warnings.slice(0, 3).join("；")}`
         : "试试降低筛选要求、清空关键词，或增加检索页数。缺少已启用指标的歌曲会被过滤。";
       $("searchNotice").classList.remove("hidden");
     }
@@ -863,7 +936,7 @@ async function loadConfig(file) {
   const { config, warnings } = await api("configLoad", { file });
   if (!sourceCopy[config.source])
     throw new Error("这份配置使用了不支持的歌曲来源，请重新选择配置");
-  model.drafts[config.source] = String(config.input || "");
+  model.drafts[config.source] = config.input;
   selectSource(config.source, { preserve: true });
   showFilters(config.filters);
   $("maxResults").value = config.maxResults || 40;
@@ -913,7 +986,10 @@ document.addEventListener(
     if (el.dataset.detail) {
       const song = lookup(el.dataset.detail);
       if (song) {
-        $("songDetails").innerHTML = detailsHTML(song);
+        $("songDetails").innerHTML = detailsHTML(
+          song,
+          model.library.some((entry) => entry.id === song.id),
+        );
         $("detailDialog").showModal();
         $("detailDialog").scrollTop = 0;
         if (el.closest(".song-sources"))
@@ -921,6 +997,22 @@ document.addEventListener(
             .querySelector(".source-details")
             ?.scrollIntoView({ block: "nearest" });
       }
+    }
+    if (el.dataset.revealSong) {
+      const error = el.parentElement.querySelector(".source-error");
+      error.textContent = "";
+      try {
+        await api("revealSong", { path: el.dataset.revealSong });
+      } catch (e) {
+        error.textContent = e.message;
+      }
+    }
+    if (el.dataset.gamePreview) {
+      const song = model.library.find((s) => s.id === el.dataset.gamePreview);
+      if (!song) throw new Error("请重新扫描本地曲库后再预览");
+      model.audio?.pause();
+      model.audio = null;
+      openGamePreview(song, model.page === "library" ? $("librarySource").value : "");
     }
     if (el.dataset.preview) {
       const song = lookup(el.dataset.preview);
@@ -1025,10 +1117,31 @@ document.addEventListener(
 );
 
 on("browseSource", "click", async () => {
-  const file = await api("pick", {
-    kind: model.source === "cache" ? "cache" : "playlist",
+  if (model.source === "cache") {
+    const file = await api("pick", { kind: "cache" });
+    if (file) $("sourceInput").value = file;
+    return;
+  }
+  const files = await api("pick", {
+    kind: "playlist",
+    multiple: true,
+    title: "选择歌单文件（可按住 Ctrl 或 Shift 多选）",
   });
-  if (file) $("sourceInput").value = file;
+  if (!files?.length) return;
+  const current = model.drafts.playlist;
+  renderSourceInput(Array.isArray(current) ? [...current, ...files] : files);
+});
+on("clearPlaylistSources", "click", () => {
+  renderSourceInput("");
+  $("sourceInput").focus();
+});
+on("playlistSources", "click", (event) => {
+  const index = event.target.closest("[data-remove-source]")?.dataset
+    .removeSource;
+  if (index == null) return;
+  renderSourceInput(model.drafts.playlist.filter((_, i) => i !== Number(index)));
+  const buttons = $("playlistSources").querySelectorAll("button");
+  (buttons[index] || buttons[buttons.length - 1] || $("browseSource")).focus();
 });
 on("sourceInput", "keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing) $("findSongs").click();
@@ -1036,14 +1149,6 @@ on("sourceInput", "keydown", (event) => {
 on("advancedFilters", "toggle", (event) => {
   const panel = event.currentTarget;
   panel.querySelector("summary b").textContent = panel.open ? "收起" : "展开";
-});
-on("resetFilters", "click", () => {
-  showFilters(defaultFilters());
-  document.querySelectorAll("[data-preset]").forEach((el) => {
-    el.classList.toggle("selected", el.dataset.preset === "all");
-    el.setAttribute("aria-pressed", String(el.dataset.preset === "all"));
-  });
-  toast("已恢复为不限条件");
 });
 on("acgCover", "click", () => {
   $("coverInclude").value = "Anime";
@@ -1100,27 +1205,42 @@ on("chooseOutput", "click", async () => {
   if (folder) await saveSettings({ output: folder });
 });
 on("downloadMode", "change", updateDownloadHint);
+on("skipExisting", "change", updateSkipHint);
 async function enqueueSongs(ids) {
-  const r = await api("enqueue", {
-    ids,
-    options: {
-      output: model.snapshot.settings.output,
-      ...downloadOptions($("downloadMode").value),
-    },
-  });
-  toast(
-    `已加入 ${r.count} 首歌曲${r.skipped ? "，跳过已有 " + r.skipped + " 首" : ""}`,
-  );
-  goPage("downloads");
+  if (model.checkingDownloads) return;
+  model.checkingDownloads = true;
+  $("downloadOptions").inert = true;
+  $("downloadSelected").disabled = true;
+  $("downloadPlaylist").disabled = true;
+  updateSkipHint();
+  try {
+    const { count, skipped } = await api("enqueue", {
+      ids,
+      options: {
+        output: model.snapshot.settings.output,
+        skipExisting: $("skipExisting").checked,
+        ...downloadOptions($("downloadMode").value),
+      },
+    });
+    $("skipExisting").checked = model.snapshot.settings.skipExisting !== false;
+    if (skipped && skipped === ids.length)
+      toast(`已排除本地已有的 ${skipped} 首，无需下载`);
+    else if (!count && !skipped) toast("所选歌曲已在下载队列中");
+    else
+      toast(
+        `已加入 ${count} 首歌曲${skipped ? "，已排除本地已有的 " + skipped + " 首" : ""}`,
+      );
+    if (count) goPage("downloads");
+  } finally {
+    model.checkingDownloads = false;
+    $("downloadOptions").inert = false;
+    updatePlaylistSelection();
+    renderResults();
+  }
 }
 on("downloadSelected", "click", async () => {
   if (!model.selected.size) throw new Error("请先选择歌曲");
-  $("downloadSelected").disabled = true;
-  try {
-    await enqueueSongs([...model.selected]);
-  } finally {
-    renderResults();
-  }
+  await enqueueSongs([...model.selected]);
 });
 on("exportResults", "click", () => exportSongs([...model.selected]));
 on("exportLibrary", "click", () => exportSongs([...model.librarySelected]));
@@ -1167,6 +1287,38 @@ function filterLibrary() {
 }
 on("librarySearch", "input", filterLibrary);
 on("librarySource", "change", filterLibrary);
+on("libraryExtraction", "change", filterLibrary);
+on("libraryDuplicatesOnly", "change", filterLibrary);
+on("deleteLibrarySongs", "click", async () => {
+  if (model.scanning || !model.librarySelected.size) return;
+  const selections = await chooseLibraryCopies(
+    model.library.filter((s) => model.librarySelected.has(s.id)),
+    new Set(filteredLibrary()),
+    $("librarySource").value,
+  );
+  if (!selections.length) return;
+  model.scanning = true;
+  $("page-library").inert = true;
+  status("正在核对选中的本地歌曲…");
+  try {
+    const result = await api("deleteLibrarySongs", { selections });
+    if (!result) {
+      status("已取消删除本地歌曲");
+      return;
+    }
+    if (result.library) applyLibraryScan(result.library);
+    let message = `已将 ${result.deletedSongs} 份本地歌曲移到回收站`;
+    if (result.failedSongs)
+      message += `，${result.failedSongs} 份未能回收，详情见日志`;
+    if (!result.library) message += "。请重新扫描本地曲库";
+    status(message);
+    toast(message, result.failedSongs || !result.library);
+  } finally {
+    model.scanning = false;
+    $("page-library").inert = false;
+    renderFolders();
+  }
+});
 on("unpackLibrary", "click", async () => {
   if (!model.librarySelected.size) throw new Error("请先勾选本地 ZIP 歌曲");
   const output = await api("pick", {
@@ -1176,8 +1328,15 @@ on("unpackLibrary", "click", async () => {
   if (output) {
     status("正在解压歌曲…");
     const r = await api("unpack", { ids: [...model.librarySelected], output });
-    toast(`已解压 ${r.count} 首歌曲`);
-    status("歌曲解压完成");
+    if (r.inLibrary) {
+      toast(`已解压 ${r.count} 首歌曲`);
+      await scanLibrary();
+    } else {
+      toast(
+        `已解压 ${r.count} 首歌曲。将保存位置添加到本地曲库后，即可按“已解压”筛选。`,
+      );
+      status("歌曲解压完成");
+    }
   }
 });
 on("openDownloads", "click", async () => {
@@ -1271,9 +1430,12 @@ document.addEventListener("keydown", (event) => {
   }
 });
 function updatePlaylistSource(previous, next) {
-  if (model.drafts.playlist === previous) model.drafts.playlist = next;
-  if (model.source === "playlist" && $("sourceInput").value === previous)
-    $("sourceInput").value = next;
+  const active = model.source === "playlist";
+  const current = active ? sourceValue() : model.drafts.playlist;
+  const updated = replacePlaylistSource(current, previous, next);
+  if (current === updated) return;
+  if (active) renderSourceInput(updated);
+  else model.drafts.playlist = updated;
 }
 on("renamePlaylist", "click", () => {
   $("renamePlaylistError").classList.add("hidden");
@@ -1494,17 +1656,12 @@ on("downloadPlaylist", "click", () => {
   const selected = model.playlistSelected.size > 0;
   const songs = selected ? selectedPlaylistSongs() : model.playlist;
   if (!songs.length) throw new Error("请先选择歌曲");
-  playlistDownloadSongs = songs.map(({ id, hash, name, mapper, imported }) => ({
-    id,
-    hash,
-    name,
-    mapper,
-    imported,
-  }));
+  playlistDownloadSongs = songs.slice();
+  updateSkipHint();
   $("playlistDownloadTitle").textContent =
     (selected ? "下载已选歌曲 · " : "下载歌单 · ") + $("playlistTitle").value;
   $("confirmPlaylistDownload").textContent =
-    `下载${selected ? "已选" : "全部"} ${songs.length} 首`;
+    `确认下载（${selected ? "已选" : "共"} ${songs.length} 首）`;
   $("playlistDownloadError").classList.add("hidden");
   $("playlistDownloadOptions").append($("downloadOptions"));
   $("playlistDownloadDialog").showModal();
@@ -1516,11 +1673,20 @@ on("playlistDownloadDialog", "close", () => {
   if ($("playlistDownloadDialog").open) return;
   playlistDownloadSongs = [];
   $("resultsDownloadOptions").append($("downloadOptions"));
+  updateSkipHint();
 });
 on("confirmPlaylistDownload", "click", async () => {
   $("confirmPlaylistDownload").disabled = true;
   try {
-    await enqueueSongs(playlistDownloadSongs);
+    await enqueueSongs(
+      playlistDownloadSongs.map(({ id, hash, name, mapper, imported }) => ({
+        id,
+        hash,
+        name,
+        mapper,
+        imported,
+      })),
+    );
     $("playlistDownloadDialog").close();
   } catch (error) {
     $("playlistDownloadError").textContent = error.message;
@@ -1536,6 +1702,7 @@ on("saveSettings", "click", async () => {
   await saveSettings({
     output: $("settingOutput").value,
     skip: $("settingSkip").value,
+    skipExisting: $("settingSkipExisting").checked,
     concurrency: Number($("concurrency").value),
     naming: $("namingTemplate").value || "[bsr] ([歌名] - [谱师])",
     ...downloadOptions($("settingExtract").value),

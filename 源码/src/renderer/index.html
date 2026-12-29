@@ -5,12 +5,13 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.beatsaver.com https://cdn.scoresaber.com; media-src https://*.beatsaver.com; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.beatsaver.com https://cdn.scoresaber.com; media-src blob: https://*.beatsaver.com; frame-src beatspider-viewer://player; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>BeatSpider 新版 · 歌曲助手</title>
     <link rel="stylesheet" href="styles/base.css" />
     <link rel="stylesheet" href="styles/layout.css" />
     <link rel="stylesheet" href="styles/pages.css" />
+    <link rel="stylesheet" href="styles/preview.css" />
   </head>
   <body>
     <aside class="sidebar">
@@ -120,7 +121,7 @@
                   <span class="source-symbol blue" data-icon="list"></span
                   ><span
                     ><strong>导入已有歌单</strong
-                    ><small>读取 .bplist，批量找齐歌曲</small></span
+                    ><small>从多个歌单中批量找歌</small></span
                   ><i class="radio-dot"></i>
                 </button>
                 <button class="source-card" data-source="mapper">
@@ -165,15 +166,34 @@
               <div class="source-input-block">
                 <label id="sourceLabel" for="sourceInput">你想听什么？</label>
                 <div class="input-with-button">
-                  <span class="input-icon" data-icon="search"></span
-                  ><input
+                  <span
+                    class="input-icon"
+                    id="sourceIcon"
+                    data-icon="search"
+                  ></span>
+                  <input
                     id="sourceInput"
                     placeholder="输入歌名、歌手或关键词"
                     autocomplete="off"
-                  /><button class="button secondary hidden" id="browseSource">
+                  />
+                  <div
+                    class="playlist-source-summary hidden"
+                    id="playlistSourceSummary"
+                  >
+                    <strong id="playlistSourceCount" role="status"></strong>
+                    <button class="button ghost small" id="clearPlaylistSources">
+                      清空
+                    </button>
+                  </div>
+                  <button class="button secondary hidden" id="browseSource">
                     选择文件
                   </button>
                 </div>
+                <ul
+                  class="playlist-source-list hidden"
+                  id="playlistSources"
+                  aria-label="已选歌单"
+                ></ul>
                 <p id="sourceHint" class="field-hint">
                   留空可浏览 BeatSaver 高评分歌曲。
                 </p>
@@ -187,10 +207,7 @@
             </section>
             <section class="filter-options" aria-label="筛选条件">
               <div class="section-heading">
-                <h2>按喜好筛选</h2>
-                <button class="button ghost small" id="resetFilters">
-                  恢复为不限条件
-                </button>
+                <h2>按难度筛选</h2>
               </div>
               <div class="preset-grid">
                 <button
@@ -499,7 +516,7 @@
                 </div>
               </div>
               <aside class="download-card">
-                <div class="eyebrow">准备保存</div>
+                <div class="eyebrow">已选歌曲</div>
                 <h2>
                   <span id="downloadSelectedCount">0</span>
                   <small>首歌曲</small>
@@ -525,6 +542,16 @@
                       </select>
                     </label>
                     <p class="field-hint" id="extractionHint"></p>
+                    <label class="check-label">
+                      <input
+                        type="checkbox"
+                        id="skipExisting"
+                        checked
+                        aria-describedby="skipExistingHint"
+                      />
+                      自动排除本地已有歌曲
+                    </label>
+                    <p class="field-hint" id="skipExistingHint" role="status"></p>
                   </div>
                 </div>
                 <button
@@ -540,12 +567,6 @@
                 >
                   <span data-icon="list"></span>只导出歌单 .bplist
                 </button>
-                <p class="download-note">
-                  <span data-icon="check"></span>已有文件会自动跳过<br /><span
-                    data-icon="check"
-                  ></span
-                  >本地有的歌曲优先复制
-                </p>
                 <button class="text-button" data-page="help">
                   下载之后怎么放进游戏？ ↗
                 </button>
@@ -558,10 +579,7 @@
             <div>
               <div class="eyebrow">你的歌曲，都在这里</div>
               <h1>本地曲库</h1>
-              <p>
-                统一扫描 ZIP
-                和已解压歌曲。重复歌曲只显示一次，点击歌名可查看所有来源。
-              </p>
+              <p>支持 ZIP 和已解压歌曲。点“游玩预览”看谱面，点歌名查看详情。</p>
             </div>
             <div class="button-group">
               <button class="button secondary" id="refreshLibrary">
@@ -595,14 +613,27 @@
           </div>
           <p id="libraryErrors" class="field-hint" role="status"></p>
           <div class="library-summary">
-            <h2>全部歌曲 <span id="libraryCount">0 首</span></h2>
-            <span id="libraryDuplicates" class="muted"></span>
+            <h2>歌曲列表 <span id="libraryCount">0 首</span></h2>
+            <span id="libraryDuplicates" class="muted" role="status"></span>
+            <label class="check-label">
+              <input type="checkbox" id="libraryDuplicatesOnly" disabled />
+              仅看重复
+            </label>
             <select
               id="librarySource"
               class="push-right"
               aria-label="按来源目录筛选"
             >
               <option value="">全部来源目录</option>
+            </select>
+            <select
+              id="libraryExtraction"
+              aria-label="按解压状态筛选"
+              title="全库任一目录中有这首歌的文件夹，就算已解压"
+            >
+              <option value="">全部解压状态</option>
+              <option value="directory">已解压</option>
+              <option value="zip">未解压（仅 ZIP）</option>
             </select>
           </div>
           <div class="table-card">
@@ -617,11 +648,16 @@
                 class="compact-search"
                 placeholder="搜索歌名、谱师或目录"
                 aria-label="搜索本地歌曲"
-              /><span id="librarySelection" class="muted">已选 0 首</span
-              ><button
-                class="button secondary small push-right"
-                id="unpackLibrary"
+              /><span id="librarySelection" class="muted">已选 0 首</span>
+              <button
+                class="button danger small push-right"
+                id="deleteLibrarySongs"
+                title="将勾选的本地歌曲移到回收站"
+                disabled
               >
+                删除所选
+              </button>
+              <button class="button secondary small" id="unpackLibrary">
                 批量解压</button
               ><button class="button secondary small" id="exportLibrary">
                 导出歌单</button
@@ -865,7 +901,7 @@
                   </button>
                 </div></label
               ><label
-                >跳过此目录中已有的歌曲（可选）
+                >始终跳过此目录中已有的歌曲（可选）
                 <div class="path-control">
                   <input
                     id="settingSkip"
@@ -893,6 +929,10 @@
                   >默认保存方式<select id="settingExtract"></select
                 ></label>
               </div>
+              <label class="check-label">
+                <input type="checkbox" id="settingSkipExisting" checked />
+                下载时默认排除本地已有歌曲
+              </label>
               <label
                 >歌曲文件命名<input
                   id="namingTemplate"
@@ -967,7 +1007,7 @@
               <b>02</b>
               <h2>预览并下载</h2>
               <p>
-                试听并勾选喜欢的歌曲，确认保存位置和保存方式，再点“下载已选歌曲”。去“下载任务”查看进度。想换个来源或难度时，点击“调整条件”。
+                确认保存位置和保存方式，再点“下载已选歌曲”。默认会检查本地曲库、保存位置和解压目录。想复制或解压已有歌曲时，取消勾选“自动排除本地已有歌曲”。去“下载任务”查看进度。
               </p>
             </article>
           </div>
@@ -1014,20 +1054,20 @@
             <details>
               <summary>为什么一首歌曲也没找到？</summary>
               <p>
-                点击“调整条件”，清空关键词，再点击“恢复为不限条件”。星级仅用于排位谱面，缺少数据的歌曲不会满足对应数值条件。还可以增加检索页数。
+                点击“调整条件”，清空关键词，再选择“自由探索”恢复默认筛选条件。星级仅用于排位谱面，缺少数据的歌曲不会满足对应数值条件。还可以增加检索页数。
               </p>
             </details>
             <details>
               <summary>为什么“歌单文件不存在”？</summary>
               <p>
-                旧配置保存的是原电脑的绝对路径。回到第一步，点击“选择文件”重新选择
-                .bplist；下载位置也请重新确认。
+                旧配置保存的是原电脑的绝对路径。回到第一步，点文件名旁的 ×
+                移除失效路径，再点“选择文件”或“继续添加”选取新位置的歌单。
               </p>
             </details>
             <details>
               <summary>网络不可用怎么办？</summary>
               <p>
-                “本地曲库”可以离线查看、导出和解压已有歌曲；“数据缓存”可以筛选已获取的信息。在线找歌和下载新歌需要正常连接相应网站。
+                “本地曲库”可以离线预览谱面、导出和解压已有歌曲。“数据缓存”可以筛选已获取的信息。在线找歌和下载新歌需要正常连接相应网站。
               </p>
             </details>
             <details>
@@ -1066,6 +1106,27 @@
       </footer>
     </div>
     <div id="toast" role="status" class="toast hidden"></div>
+    <dialog id="libraryCopiesDialog" aria-labelledby="libraryCopiesHeading">
+      <form method="dialog">
+        <h2 id="libraryCopiesHeading">选择要删除的本地文件</h2>
+        <p class="field-hint">
+          请按路径勾选要删除的副本。未勾选的文件会保留，下一步可确认是否移到回收站。
+        </p>
+        <div id="libraryCopies"></div>
+        <div class="button-group">
+          <label class="check-label">
+            <input type="checkbox" id="selectAllCopies" />全选所有位置
+          </label>
+          <span id="libraryCopyCount" class="muted" role="status"></span>
+          <button class="button secondary push-right" value="cancel" autofocus>
+            取消
+          </button>
+          <button class="button primary" id="reviewLibraryCopies" value="review">
+            下一步
+          </button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="renamePlaylistDialog" aria-labelledby="renamePlaylistHeading">
       <h2 id="renamePlaylistHeading">重命名歌单</h2>
       <label
@@ -1148,6 +1209,53 @@
         ×
       </button>
       <div id="songDetails"></div>
+    </dialog>
+    <dialog id="gamePreview" aria-labelledby="previewTitle">
+      <div class="preview-header">
+        <div id="previewCover"></div>
+        <div class="preview-song">
+          <h2 id="previewTitle"></h2>
+          <div id="previewArtist"></div>
+        </div>
+        <select id="previewCopy" aria-label="本地副本"></select>
+        <select id="previewMode" aria-label="预览方式" title="切换预览方式会重新加载歌曲">
+          <option value="arc">ArcViewer 3D</option>
+          <option value="light">轻量预览</option>
+        </select>
+        <select id="previewDifficulty" aria-label="模式和难度"></select>
+        <button id="previewExpand" title="放大预览" aria-label="放大预览" data-icon="expand"></button>
+        <button id="previewClose" title="关闭预览 (Esc)" aria-label="关闭预览" data-icon="close"></button>
+      </div>
+      <div class="preview-scene">
+        <div id="previewViewer"></div>
+        <canvas id="previewStage" aria-label="游玩预览，点击画面可暂停或播放"></canvas>
+        <div id="previewStats"></div>
+        <div id="previewState"></div>
+        <div id="previewMessage" role="status"></div>
+        <button id="previewSkip" hidden>跳过前奏 <span data-icon="chevron"></span></button>
+      </div>
+      <div class="preview-controls">
+        <div class="preview-timeline">
+          <canvas id="previewDensity" aria-hidden="true"></canvas>
+          <input type="range" id="previewSeek" min="0" max="1" value="0" step="0.01" aria-label="播放进度" />
+        </div>
+        <div class="preview-transport">
+          <button id="previewPlay" aria-label="播放" data-icon="play" autofocus></button>
+          <button id="previewReplay" title="从头播放" aria-label="从头播放" data-icon="replay"></button>
+          <div class="preview-clock"><span id="previewTime"></span> / <span id="previewDuration"></span></div>
+          <span class="push-right"></span>
+          <select id="previewSpeed" aria-label="播放速度" title="播放速度">
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+          <button id="previewMute" title="静音" aria-label="静音" data-icon="volume"></button>
+          <input type="range" id="previewVolume" min="0" max="1" step="0.01" value="0.65" aria-label="音量" />
+        </div>
+      </div>
     </dialog>
     <script type="module" src="app.js"></script>
   </body>

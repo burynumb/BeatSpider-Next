@@ -10,6 +10,8 @@ import {
 } from "../src/core/library.mjs";
 import {
   detailsHTML,
+  filterLibrarySongs,
+  hasDuplicate,
   sourceFolders,
   songsHTML,
   foldersHTML,
@@ -31,7 +33,7 @@ test("首选 ZIP 暂时不可用时，下载可使用其他目录的副本", asy
   await writeSong(b, { directory: true });
   const { songs } = await engine.scan([a, b]);
   await fs.rename(zip, zip + ".offline");
-  await engine.enqueue([songs[0].id]);
+  await engine.enqueue([songs[0].id], { skipExisting: false });
   await settled(engine);
   assert.equal(engine.queue[0].status, "done");
   assert.equal(engine.queue[0].method, "本地复制");
@@ -100,7 +102,7 @@ test("多目录扫描按内容合并 ZIP 和改名目录，保留来源、支持
   assert.equal(one.duplicates, 0);
   assert.equal(engine.knownMap("abcde").localPath, dir);
   assert.equal(engine.knownMap("abcde").localType, "directory");
-  await engine.enqueue(["abcde"], { keepZip: false });
+  await engine.enqueue(["abcde"], { keepZip: false, skipExisting: false });
   await settled(engine);
   assert.equal(engine.queue.at(-1).status, "done");
   await engine.scan([]);
@@ -218,4 +220,98 @@ test("无 ID 的 v4 谱面按文件内容识别副本，不伪造标准 Hash", a
   assert.equal(result.songs.length, 2);
   assert.equal(result.duplicates, 1);
   assert.ok(result.songs.every((song) => song.versions[0].hash === null));
+});
+
+test("解压状态按全库副本判断，能叠加来源、搜索和仅看重复", async (t) => {
+  const { engine, base } = await engineFor(t);
+  const downloads = path.join(base, "下载");
+  const levels = path.join(base, "游戏");
+  await writeSong(downloads);
+  await writeSong(downloads, { name: "abcde (备份)" });
+  await writeSong(levels, {
+    name: "12345 (仅文件夹)",
+    directory: true,
+    files: songFiles({ title: "仅文件夹" }),
+  });
+  const { songs } = await engine.scan([downloads, levels]);
+  const zip = songs.find((s) => s.id === "abcde");
+  const folder = songs.find((s) => s.id === "12345");
+  const options = { source: downloads, search: "备份", duplicatesOnly: true };
+  assert.deepEqual(filterLibrarySongs(songs, { extraction: "" }), songs);
+  assert.deepEqual(filterLibrarySongs(songs, { extraction: "directory" }), [
+    folder,
+  ]);
+  assert.deepEqual(
+    filterLibrarySongs(songs, { ...options, extraction: "zip" }),
+    [zip],
+  );
+
+  const outside = await engine.unpack([zip.id], path.join(base, "游戏下载"));
+  assert.equal(outside.inLibrary, false);
+  const inside = await engine.unpack([zip.id], path.join(levels, "新歌曲"));
+  assert.equal(inside.inLibrary, true);
+  const updated = (await engine.scan()).songs;
+  const mixed = updated.find((s) => s.id === zip.id);
+  assert.equal(mixed.localType, "zip");
+  assert.deepEqual(filterLibrarySongs(updated, { extraction: "zip" }), []);
+  assert.deepEqual(
+    filterLibrarySongs(updated, { ...options, extraction: "directory" }),
+    [mixed],
+  );
+  assert.match(songsHTML([mixed], new Set(), "library"), /· 已解压/);
+});
+
+test("仅看重复与来源、路径筛选叠加，重叠目录不算多个位置", () => {
+  const shared = {
+    path: "A/sub/song.zip",
+    type: "zip",
+    folders: ["A", "A/sub"],
+  };
+  const single = { id: "1", name: "同名", localSources: [shared] };
+  const duplicate = {
+    id: "2",
+    name: "同名",
+    localSources: [
+      { path: "A/song & 2.zip", type: "zip", folders: ["A"] },
+      { path: 'B/<test> "folder"', type: "directory", folders: ["B"] },
+      { path: "B/Copy.zip", type: "zip", folders: ["B"] },
+    ],
+  };
+  const songs = [single, duplicate];
+  assert.deepEqual(songs.filter(hasDuplicate), [duplicate]);
+  assert.deepEqual(filterLibrarySongs(songs, { source: "A/sub" }), [single]);
+  const options = { source: "A", search: " COPY.ZIP ", duplicatesOnly: true };
+  assert.deepEqual(filterLibrarySongs(songs, options), [duplicate]);
+  assert.deepEqual(filterLibrarySongs(songs, { ...options, source: "C" }), []);
+  const normal = songsHTML(songs, new Set(), "library");
+  assert.match(normal, /重复 · 3 份/);
+  assert.doesNotMatch(normal, /重复 · 1 份|data-reveal-song/);
+  const expanded = songsHTML([duplicate], new Set(), "library", 0, true);
+  for (const html of [expanded, detailsHTML(duplicate)]) {
+    assert.equal(html.match(/data-reveal-song=/g).length, 3);
+    assert.ok(html.includes('data-reveal-song="A/song &amp; 2.zip"'));
+    assert.ok(html.includes("B/&lt;test&gt; &quot;folder&quot;"));
+    assert.ok(html.includes("B/Copy.zip"));
+    assert.doesNotMatch(html, /<test>/);
+  }
+});
+
+test("重复歌曲只展开当前页位置，不影响查找结果", () => {
+  const songs = Array.from({ length: 31 }, (_, i) => ({
+    id: String(i),
+    name: `第${i}首`,
+    localSources: ["A", "B"].map((folder) => ({
+      type: "zip",
+      path: `${folder}/${i}.zip`,
+      folders: [folder],
+    })),
+  }));
+  const secondPage = songsHTML(songs, new Set(), "library", 1, true);
+  assert.equal(secondPage.match(/data-reveal-song=/g).length, 2);
+  assert.match(secondPage, /第30首/);
+  assert.doesNotMatch(secondPage, /第29首/);
+  assert.doesNotMatch(
+    songsHTML(songs, new Set(), "results"),
+    /data-reveal-song/,
+  );
 });

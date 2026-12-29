@@ -1,0 +1,279 @@
+.preview-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  white-space: nowrap;
+  font-weight: 600;
+  border-radius: 8px;
+  background: #e6f6ef;
+  color: #08715c;
+}
+.preview-action:hover {
+  background: #ceefe2;
+}
+.preview-action svg {
+  width: 15px;
+  fill: currentColor;
+}
+#gamePreview {
+  color-scheme: dark;
+  color: #f5faff;
+  background: #101725;
+  border: 1px solid #ffffff26;
+  width: min(1080px, 93vw);
+  height: min(750px, 90vh, 48vw + 172px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 20px 90px #07112380;
+}
+#gamePreview[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+#gamePreview.expanded {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  border: none;
+}
+#gamePreview::backdrop {
+  background: #081023ab;
+  backdrop-filter: blur(5px);
+}
+.preview-header,
+.preview-transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.preview-header {
+  padding: 14px 18px 14px 20px;
+  border-bottom: 1px solid #ffffff12;
+}
+.preview-song {
+  flex: 1;
+  min-width: 0;
+}
+.preview-song > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+}
+#previewArtist {
+  font-size: 13px;
+  color: #aebad0;
+}
+#gamePreview select {
+  width: auto;
+  max-width: 32%;
+  padding: 7px 10px;
+  font-size: 13px;
+  background: #1d2739;
+  border-color: #344156;
+  color: inherit;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+#gamePreview #previewCopy {
+  min-width: 0;
+  max-width: min(25%, 260px);
+}
+#gamePreview #previewMode {
+  min-width: 124px;
+  max-width: 145px;
+}
+#gamePreview #previewDifficulty {
+  min-width: 0;
+  max-width: 25%;
+}
+#gamePreview.arc #previewDifficulty,
+#gamePreview.arc .preview-controls,
+#gamePreview.arc .preview-scene::before,
+#gamePreview.arc #previewStage,
+#gamePreview.arc #previewStats,
+#gamePreview.arc #previewState,
+#gamePreview:not(.arc) #previewViewer {
+  display: none;
+}
+#previewViewer,
+#previewViewer iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+#gamePreview.arc #previewMessage {
+  white-space: pre-line;
+  line-height: 2;
+  background: #101116;
+}
+#gamePreview button:not([hidden]) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 50%;
+}
+#gamePreview button:hover {
+  background: #ffffff18;
+}
+.preview-scene {
+  position: relative;
+  background: #080c19;
+  overflow: hidden;
+  user-select: none;
+}
+.preview-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 85px;
+  background: linear-gradient(#070b18b8, transparent);
+  pointer-events: none;
+}
+#previewStage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+#previewStats,
+#previewState {
+  position: absolute;
+  top: 18px;
+  left: 22px;
+  font:
+    500 13px/1.5 "Segoe UI",
+    LocalUI,
+    sans-serif;
+  color: #e0eafa;
+  text-shadow: 0 1px 4px #050912;
+  pointer-events: none;
+}
+#previewState {
+  left: auto;
+  right: 22px;
+  color: #82efdc;
+}
+#previewMessage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: #080c19bf;
+  padding: 12%;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#previewMessage:empty {
+  display: none;
+}
+#gamePreview #previewSkip:not([hidden]) {
+  display: flex;
+  position: absolute;
+  right: 22px;
+  bottom: 20px;
+  padding: 0 9px 0 14px;
+  border-radius: 8px;
+  border: 1px solid #ffffff45;
+  background: #0e1a2cbb;
+  font-size: 13px;
+}
+#gamePreview #previewSkip:hover {
+  border-color: #82efdc;
+}
+.preview-controls {
+  padding: 10px 22px 16px;
+  border-top: 1px solid #ffffff12;
+}
+.preview-timeline {
+  position: relative;
+  height: 30px;
+  margin-bottom: 8px;
+}
+#previewDensity {
+  width: calc(100% - 12px);
+  height: 100%;
+  margin-left: 6px;
+}
+#gamePreview input[type="range"] {
+  margin: 0;
+  padding: 0;
+  accent-color: #67e4ca;
+  background: none;
+  border: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+#previewSeek {
+  position: absolute;
+  inset: 0;
+  appearance: none;
+  height: 100%;
+}
+#previewSeek:disabled {
+  visibility: hidden;
+}
+#previewSeek::-webkit-slider-runnable-track {
+  height: 100%;
+}
+#previewSeek::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent 5px,
+    #efffff 5px 7px,
+    transparent 7px
+  );
+  filter: drop-shadow(0 0 4px #83ffee);
+}
+#gamePreview #previewPlay {
+  background: #70ead3;
+  color: #0b2732;
+  height: 38px;
+  width: 38px;
+}
+#gamePreview #previewPlay:hover {
+  background: #a4f4e5;
+}
+#previewPlay svg {
+  fill: currentColor;
+  stroke-width: 2.5;
+}
+.preview-clock {
+  font:
+    500 14px/1 "Segoe UI",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #a8b7d0;
+}
+#previewTime {
+  color: white;
+}
+#gamePreview #previewSpeed {
+  padding: 4px 6px;
+}
+#previewVolume {
+  width: 85px;
+}
+@media (max-width: 760px) {
+  .preview-header,
+  .preview-transport {
+    gap: 5px;
+  }
+  #previewCover,
+  #previewVolume {
+    display: none;
+  }
+}
