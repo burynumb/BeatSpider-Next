@@ -1,0 +1,85 @@
+dialog.mapping[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(960px, 94vw);
+  max-width: none;
+  max-height: 90vh;
+  padding: 0;
+  overflow: hidden;
+  color: #213735;
+}
+.mapping header,
+.mapping footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px 22px;
+  border-bottom: 1px solid #e1ebe7;
+}
+.mapping header div {
+  flex: 1;
+  min-width: 0;
+}
+.mapping header p {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mapping footer {
+  border-top: 1px solid #e1ebe7;
+  border-bottom: 0;
+}
+.mapping-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr);
+  overflow: hidden;
+}
+.mapping-fields,
+.mapping-preview {
+  overflow: auto;
+  padding: 18px 22px;
+  scrollbar-gutter: stable;
+}
+.mapping-fields label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 135px minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+.mapping-fields :is(select, input) {
+  font-size: 14px;
+  font-weight: 400;
+  padding: 7px 9px;
+  margin: 0;
+  text-overflow: ellipsis;
+}
+.mapping-fields h3:not(:first-child) {
+  margin-top: 20px;
+}
+.mapping-preview {
+  background: #f3f8f6;
+  overflow-wrap: anywhere;
+}
+.mapping-preview p {
+  margin-top: 6px;
+  white-space: pre-line;
+}
+.mapping-preview h3:not(:first-child) {
+  margin-top: 18px;
+}
+.mapping-preview .mapping-error,
+.mapping-fields [aria-invalid="true"] {
+  color: #963e28;
+  border-color: #c56a4e;
+}
+@media (max-width: 740px) {
+  .mapping-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .mapping-fields label {
+    grid-template-columns: 110px minmax(0, 1fr);
+  }
+}

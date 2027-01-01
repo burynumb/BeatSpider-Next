@@ -1,0 +1,80 @@
+.rule-editor[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(960px, 94vw);
+  max-width: none;
+  max-height: 90vh;
+  padding: 24px;
+  color: #213735;
+}
+.rule-scroll {
+  overflow: auto;
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+.rule-body {
+  display: grid;
+  gap: 12px;
+}
+.rule-bar,
+.rule-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rule-editor h2 {
+  margin-right: auto;
+}
+.rule-editor .text-button {
+  padding: 5px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rule-row {
+  padding: 10px;
+  border: 1px solid #dce5e1;
+  border-radius: 12px;
+}
+.rule-row .rule-bar {
+  margin-left: auto;
+  gap: 0;
+}
+.rule-row .ghost {
+  padding: 7px;
+}
+.rule-fields,
+.rule-heading {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 150px;
+  gap: 8px;
+}
+.rule-fields {
+  flex: 1 1 460px;
+  grid-template-columns: 1.2fr 120px 1fr auto;
+}
+.rule-editor :is(input, select) {
+  padding: 8px;
+}
+.rule-preview {
+  margin-top: 18px;
+  padding: 14px 18px;
+  background: #f1f7f4;
+  border-radius: 12px;
+}
+.rule-preview summary {
+  margin-top: 6px;
+  cursor: pointer;
+}
+.rule-error {
+  color: #9b3827;
+}
+@media (max-width: 580px) {
+  .rule-fields,
+  .rule-heading {
+    grid-template-columns: 1fr 1fr;
+  }
+}

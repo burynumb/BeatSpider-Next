@@ -123,6 +123,12 @@ function setMatch(need, have, mode) {
 
 export function validateFilters(filters) {
   const errors = [];
+  if (filters.ranges != null && (typeof filters.ranges !== "object" || Array.isArray(filters.ranges)))
+    return ["ranges 应为数值范围字典"];
+  for (const [key, range] of Object.entries(filters.ranges || {})) {
+    if (!RANGE_FIELDS.some(([k]) => k === key) || !Array.isArray(range) || range.length !== 2)
+      return [`未知或无效的数值范围 ${key}`];
+  }
   for (const [key, label] of RANGE_FIELDS) {
     const r = filters.ranges?.[key];
     if (!active(r)) continue;

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; worker-src blob:; script-src 'sha256-SCRIPT_HASH'; style-src 'unsafe-inline'">
+  <title>BeatSpider · 离线筛选</title>
+  <style>/* styles */</style>
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#087961"/>
+      <path d="M7 16h3l3-7 5 14 3-7h4" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <strong>BeatSpider</strong><span>离线筛选</span>
+    <small class="push-right"><i class="dot"></i> 本机处理，文件不会上传</small>
+  </header>
+  <main>
+    <section class="settings">
+      <h1>筛选曲目</h1>
+      <p><strong>部分新增功能尚不稳定。</strong> 请备份重要歌单，核对筛选结果后再导出。</p>
+      <fieldset id="controls">
+        <div class="intro">
+          <strong>第一次筛歌？先用 4 首示例试试</strong>
+          <p>看看哪两首能入选。示例只预览，换成自己的文件后就能导出歌单。</p>
+          <button class="button secondary small" id="example">试筛 4 首示例</button>
+          <button class="text-button" id="restore" hidden>返回上次结果</button>
+        </div>
+        <label for="metadata">1　选择歌曲资料文件</label>
+        <input type="file" id="metadata" accept=".json,.bplist">
+        <p>支持 JSON 数组或 docs、maps、data 列表。最多 8 MiB、10,000 条。</p>
+        <hr>
+        <h3>2　设置组合条件</h3>
+        <div class="preset">
+          <strong id="ruleName"></strong>
+          <p id="ruleHint"></p>
+        </div>
+        <div class="actions">
+          <button class="button small secondary" id="edit">编辑条件</button>
+          <button class="text-button" id="practice">使用练习包</button>
+        </div>
+        <details>
+          <summary>导入本地规则或配置</summary>
+          <label for="config">规则 JSON 或 v4 / v5 配置</label>
+          <input type="file" id="config" accept=".json,.brset">
+          <p>只使用筛选条件和字段映射。忽略来源地址、路径和下载设置。</p>
+        </details>
+        <button id="run" class="button primary full" disabled>3　开始筛选</button>
+      </fieldset>
+      <button id="cancel" class="button secondary full" hidden>取消计算</button>
+      <p id="status" role="status">请选择元数据文件。</p>
+    </section>
+    <section class="results">
+      <div class="actions">
+        <h2>筛选结果</h2>
+        <a class="button primary small push-right" id="download" hidden>导出 .bplist</a>
+      </div>
+      <p id="source">按元数据中的顺序排列，相同曲目与版本只保留一次。</p>
+      <strong id="summary"></strong>
+      <div id="empty">筛选后在这里核对曲目，再点右上角“导出 .bplist”保存歌单。歌单只记录歌曲与版本，不含音频。</div>
+      <div class="list" id="list" hidden>
+        <table>
+          <thead><tr><th>序号</th><th>曲目 / 谱师</th><th>命中谱面</th><th>版本 Hash</th></tr></thead>
+          <tbody id="results"></tbody>
+        </table>
+      </div>
+      <button id="more" class="text-button" hidden>显示更多</button>
+    </section>
+  </main>
+  <script id="app">/* app */</script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+[hidden] { display: none !important; }
+body { background: #f3f6f5; }
+header, main { width: min(1160px, 94%); margin: auto; }
+header, .actions { display: flex; align-items: center; gap: 12px; }
+header { padding: 24px 0; flex-wrap: wrap; color: #48635c; }
+header svg { width: 32px; height: 32px; }
+header strong { font-size: 20px; letter-spacing: -.5px; color: #183e35; }
+header small { font-size: 13px; }
+main { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 20px; padding-bottom: 30px; }
+section, dialog {
+  border-radius: 18px;
+  border: 1px solid #dce6e3;
+  background: white;
+  box-shadow: 0 4px 14px #1f453908;
+  padding: 24px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop { background: #193d3655; }
+h1 { font-size: 23px; margin-bottom: 20px; }
+.intro { background: #edf8f2; border-radius: 12px; padding: 16px; margin-bottom: 18px; }
+.intro p { margin: 4px 0 10px; }
+fieldset { margin: 0; border: none; padding: 0; min-width: 0; }
+input[type=file] { margin: 8px 0; padding: 8px; font-size: 13px; background: #f8faf9; }
+input::file-selector-button {
+  border: none; border-radius: 6px; padding: 7px 10px; margin-right: 8px;
+  background: #e1f1ec; color: #12644f; cursor: pointer;
+}
+.settings p, #source, td p { font-size: 13px; }
+.preset { margin: 10px 0; padding: 14px; background: #eff8f5; border-radius: 10px; }
+.preset strong, #summary { color: #096e59; }
+.preset p { margin-top: 4px; }
+.settings details { margin: 18px 0; }
+summary { cursor: pointer; }
+.settings summary { color: #365d54; margin-bottom: 8px; }
+#status, #source { margin-top: 12px; }
+#status.error { color: #ab3e31; }
+#download { text-decoration: none; }
+#summary { display: block; margin: 12px 0; }
+#empty { padding: 88px 16px; text-align: center; background: #f7f9f8; border-radius: 12px; color: #617570; }
+.list { max-height: 62vh; overflow: auto; }
+table { width: 100%; border-spacing: 0; table-layout: fixed; text-align: left; }
+th, td { padding: 12px 8px; border-bottom: 1px solid #e7eeeb; }
+th { position: sticky; top: 0; background: #f3f7f5; color: #536962; font-size: 13px; }
+th:first-child { width: 52px; }
+th:last-child { width: 29%; }
+td:last-child { font: 12px/1.5 monospace; color: #536962; }
+#more { margin: 12px auto 0; display: block; }
+@media (max-width: 840px) {
+  main { grid-template-columns: 1fr; }
+  section { padding: 16px; }
+  th, td { padding: 8px 4px; }
+}

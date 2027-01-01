@@ -1,4 +1,11 @@
 import { mountIcons, icon } from "./modules/icons.js";
+import { initializeGuide } from "./modules/guide.js";
+import { editRule } from "./modules/rule-editor.js";
+import { editMapping } from "./modules/mapping.js";
+import { observeCovers } from "./modules/lazy-covers.js";
+import { reviewExport, chooseVersions } from "./modules/playlist-review.js";
+import { fromFilters } from "../core/rules.mjs";
+import { searchMessage, searchRequest, searchView } from "./modules/search-results.js";
 import { initializePlaylistPicker } from "./modules/playlist-picker.js";
 import { chooseLibraryCopies } from "./modules/library-copies.js";
 import { openGamePreview } from "./modules/game-preview.js";
@@ -12,8 +19,6 @@ import {
   escapeHTML as h,
   songsHTML,
   foldersHTML,
-  filterLibrarySongs,
-  hasDuplicate,
   queueHTML,
   filterPlaylists,
   playlistListHTML,
@@ -40,6 +45,7 @@ const model = {
   drafts: {},
   results: [],
   library: [],
+  libraryRows: [], libraryFiltered: [], libraryRequest: 0,
   directories: [],
   playlist: [],
   playlistSelected: new Set(),
@@ -56,6 +62,7 @@ const model = {
   checkingDownloads: false,
   scanning: false,
   searchState: "idle",
+  searchSummary: null,
   toastTimer: null,
   audio: null,
 };
@@ -82,8 +89,8 @@ const sourceCopy = {
   ],
   cache: [
     "选择缓存来源（可选）",
-    "留空使用已缓存的数据，或选择 JSON / 粘贴 https:// 缓存链接",
-    "本地缓存可离线筛选。在线缓存应为 BeatSaver 元数据 JSON，不是歌曲 ZIP。",
+    "留空使用本机缓存，或选择 JSON、.bssnap 或 HTTPS 链接",
+    "直接查找仅筛选本次数据。若要保存在本机，请先预检再合并。",
   ],
   scoresaber: [
     "按 ScoreSaber 排位曲找歌",
@@ -212,6 +219,9 @@ function selectSource(source, { preserve = false } = {}) {
     !["playlist", "cache"].includes(source),
   );
   $("quickChips").classList.toggle("hidden", source !== "online");
+  $("inspectCache").classList.toggle("hidden", source !== "cache");
+  $("editMapping").classList.toggle("hidden", source !== "cache");
+  showMapping();
   if (source === "scoresaber" && !preserve && $("rankedFilter").value !== "yes") {
     $("rankedFilter").value = "yes";
     clearPresetSelection();
@@ -242,8 +252,29 @@ function checkSource() {
   model.drafts[model.source] = input;
   return input;
 }
+function activeMapping(input) {
+  if (model.source !== "cache" || !input || !model.mapping) return;
+  if (model.mappingSource === input || !model.mappingSource) return model.mapping;
+}
+function showMapping() {
+  $("editMapping").textContent = activeMapping($("sourceInput").value.trim()) ? "已映射 · 修改" : "映射字段";
+}
+function setRule(rule) {
+  model.rule = rule;
+  $("ruleStatus").textContent = rule ? `使用「${rule.name || "组合条件"}」，普通筛选暂停` : "";
+  $("rulePanel").classList.toggle("hidden", !rule);
+  $("commonRanges").classList.toggle("hidden", !!rule);
+  $("editRule").textContent = rule ? "编辑组合条件" : "组合条件";
+  $("advancedFilters").classList.toggle("hidden", !!rule);
+  for (const id of ["rankedFilter", "autoFilter"]) $(id).disabled = !!rule;
+  if (rule) clearPresetSelection();
+}
 function collectConfig() {
   const input = checkSource();
+  if (model.source === "cache" && model.mapping && !model.mappingSource) {
+    if (!input) throw new Error("这份方案含字段映射，请先选择对应的缓存文件");
+    model.mappingSource = input;
+  }
   const limits = {};
   for (const [id, label, max] of [
     ["maxResults", "最多显示歌曲数", 10000],
@@ -259,10 +290,13 @@ function collectConfig() {
     limits[id] = value;
   }
   return {
-    version: 4,
+    version: model.rule || activeMapping(input) ? 5 : 4,
+    ...(model.rule && { rule: model.rule }),
+    ...(activeMapping(input) && { mapping: model.mapping }),
     source: model.source,
+    ...(model.source === "cache" ? { cacheMode: "preview" } : {}),
     input,
-    filters: readFilters(),
+    filters: model.rule ? defaultFilters() : readFilters(),
     sort: $("sortOrder").value,
     maxResults: limits.maxResults,
     maxPages: limits.maxPages,
@@ -294,20 +328,13 @@ function filterIssues(filters) {
 }
 
 // Rendering reads the model; it never starts downloads or changes files.
-function filteredLibrary() {
-  return filterLibrarySongs(model.library, {
-    search: $("librarySearch").value,
-    source: $("librarySource").value,
-    extraction: $("libraryExtraction").value,
-    duplicatesOnly: $("libraryDuplicatesOnly").checked,
-  });
+function selectedLibraryRows() {
+  return api("librarySelected", { ids: [...model.librarySelected] });
 }
 function lookup(id) {
   if (model.page === "playlist") return model.playlist.find((s) => s.id === id);
-  if (model.page === "library") return model.library.find((s) => s.id === id);
-  return [...model.results, ...model.library, ...model.playlist].find(
-    (s) => s.id === id,
-  );
+  if (model.page === "library") return model.libraryRows.find((s) => s.id === id);
+  return [...model.results, ...model.libraryRows, ...model.playlist].find((s) => s.id === id);
 }
 function renderResults() {
   $("resultsTable").innerHTML = model.results.length
@@ -330,6 +357,10 @@ function renderResults() {
           done: [
             "没有找到符合条件的歌曲",
             "点击“调整条件”，降低筛选要求或增加检索页数后重试。",
+          ],
+          partial: [
+            "暂时没有可展示的歌曲",
+            "查找尚未完成，请按上方提示操作。",
           ],
           cancelled: [
             "搜索已停止",
@@ -395,15 +426,25 @@ function updateLibraryDeleteButton() {
   $("deleteLibrarySongs").disabled =
     model.scanning || !model.librarySelected.size;
 }
-function renderLibrary() {
-  const songs = filteredLibrary();
-  $("libraryTable").innerHTML = songs.length
+async function renderLibrary() {
+  const request = ++model.libraryRequest;
+  const { ids, current, songs } = model.library.length ? await api("libraryPage", {
+    page: model.tablePages.library, search: $("librarySearch").value,
+    source: $("librarySource").value, extraction: $("libraryExtraction").value,
+    duplicatesOnly: $("libraryDuplicatesOnly").checked,
+  }) : { ids: [], current: 0, songs: [] };
+  if (request !== model.libraryRequest) return;
+  model.libraryRows = songs;
+  model.libraryFiltered = ids;
+  model.tablePages.library = current;
+  $("libraryTable").innerHTML = ids.length
     ? songsHTML(
         songs,
         model.librarySelected,
         "library",
         model.tablePages.library,
         $("libraryDuplicatesOnly").checked,
+        ids.length,
       )
     : model.library.length
       ? emptyHTML(
@@ -413,15 +454,19 @@ function renderLibrary() {
         )
       : songsHTML([], model.librarySelected, "library");
   $("libraryCount").textContent =
-    songs.length === model.library.length
-      ? `${songs.length} 首`
-      : `${songs.length} / ${model.library.length} 首`;
+    ids.length === model.library.length
+      ? `${ids.length} 首`
+      : `${ids.length} / ${model.library.length} 首`;
+  updateLibrarySelection();
+}
+function updateLibrarySelection() {
+  const ids = model.libraryFiltered;
   $("librarySelection").textContent = `已选 ${model.librarySelected.size} 首`;
   $("libraryBadge").textContent = model.library.length;
   $("selectAllLibrary").checked =
-    !!songs.length && songs.every((s) => model.librarySelected.has(s.id));
+    !!ids.length && ids.every((id) => model.librarySelected.has(id));
   $("selectAllLibrary").indeterminate =
-    songs.some((s) => model.librarySelected.has(s.id)) &&
+    ids.some((id) => model.librarySelected.has(id)) &&
     !$("selectAllLibrary").checked;
   $("exportLibrary").disabled = !model.librarySelected.size;
   $("addLibraryPlaylist").disabled = !model.librarySelected.size;
@@ -668,10 +713,16 @@ function addToPlaylist(selected, source) {
   });
 }
 async function addSongsToPlaylist(songs, target) {
+  songs = songs.map((s) => ({ ...s, manual: true }));
   let added;
   if (target.file === "") {
-    added = appendSongs(songs);
-    if (added) saveWorkingPlaylist();
+    const all = [...model.playlist, ...songs];
+    const chosen = await chooseVersions(all);
+    if (!chosen) return;
+    const next = newPlaylistSongs([], chosen);
+    added = next.length - model.playlist.length;
+    model.playlist = next;
+    if (added || chosen.length !== all.length) saveWorkingPlaylist();
   } else {
     const result = await api("addToPlaylist", {
       ids: songs.map(({ id, hash, name, mapper }) => ({
@@ -775,24 +826,18 @@ async function saveSettings(part) {
   syncSettings("extract" in part || "keepZip" in part || "skipExisting" in part);
   return settings;
 }
-function refreshLocalSources() {
-  const byId = new Map(model.library.map((s) => [s.id, s]));
-  const byHash = new Map(
-    model.library.filter((s) => s.hash).map((s) => [s.hash.toLowerCase(), s]),
-  );
-  for (const song of [...model.results, ...model.playlist]) {
-    const current =
-      byId.get(song.id) || (song.hash && byHash.get(song.hash.toLowerCase()));
-    song.local = !!current;
-    song.localPath = current?.localPath;
-    song.localType = current?.localType;
-    song.localSources = current?.localSources;
+async function refreshLocalSources() {
+  const songs = [...model.results, ...model.playlist];
+  if (songs.length) {
+    const refs = songs.map((s) => s.originalRef || { id: s.id, hash: s.hash });
+    const updates = await api("libraryVersions", { refs });
+    for (const [i, song] of songs.entries()) Object.assign(song, updates[i]);
   }
   if (model.results.length) renderResults();
   else updateSkipHint();
   if (model.page === "playlist") renderPlaylist();
 }
-function applyLibraryScan(result, resetFilters = false) {
+async function applyLibraryScan(result, resetFilters = false) {
   model.directories = result.directories;
   model.library = result.songs;
   model.librarySelected = new Set();
@@ -802,25 +847,23 @@ function applyLibraryScan(result, resetFilters = false) {
     $("libraryExtraction").value = "";
     $("librarySearch").value = "";
   }
-  const repeated = result.songs.filter(hasDuplicate).length;
+  const repeated = result.repeated;
   $("libraryDuplicatesOnly").disabled = !repeated;
   if (!repeated) $("libraryDuplicatesOnly").checked = false;
   $("libraryDuplicates").textContent = repeated
     ? `全库 ${repeated} 首重复 · 额外 ${result.duplicates} 份`
     : "未发现重复歌曲";
   $("libraryDuplicates").className = repeated ? "tag amber" : "muted";
-  refreshLocalSources();
-  renderLibrary();
+  await Promise.all([refreshLocalSources(), renderLibrary()]);
   $("libraryErrors").textContent = result.errors.length
     ? `${result.errors.length} 个文件或目录未能读取：` +
       result.errors
-        .slice(0, 5)
         .map((e) => e.path + "（" + e.error + "）")
         .join("；")
     : "";
-  status(
-    `本地曲库已就绪 · ${result.directories.length} 个目录 · ${result.songs.length} 首歌曲${repeated ? " · " + repeated + " 首重复" : ""}${result.errors.length ? " · 部分内容未能读取" : ""}`,
-  );
+  const stat = result.stats;
+  const scanned = stat ? ` · 复用 ${stat.reused} · 重读 ${stat.parsed} · 失效 ${stat.invalidated}` : "";
+  status(`本地曲库已就绪 · ${result.directories.length} 个目录 · ${result.songs.length} 首歌曲${scanned}${result.errors.length ? " · 部分内容未能读取" : ""}`);
 }
 async function scanLibrary(folders) {
   if (model.scanning) throw new Error("正在扫描曲库，请等待扫描结束");
@@ -829,7 +872,7 @@ async function scanLibrary(folders) {
   status("正在扫描本地曲库…");
   try {
     const result = await api("scan", { folders });
-    applyLibraryScan(result, !!folders);
+    await applyLibraryScan(result, !!folders);
     return result;
   } finally {
     model.scanning = false;
@@ -838,6 +881,8 @@ async function scanLibrary(folders) {
 }
 function setBusy(busy, editingPlaylist = false) {
   model.busy = busy;
+  $("searchActions").inert = busy;
+  $("searchAgain").disabled = busy;
   document
     .querySelectorAll("#step-1 button, [data-step]")
     .forEach((el) => (el.disabled = busy));
@@ -850,7 +895,17 @@ function setBusy(busy, editingPlaylist = false) {
   updatePlaylistSelection();
   renderResults();
 }
-async function runSearch() {
+function showSearchActions(summary) {
+  $("continueSearch").textContent = summary?.continueLabel || "继续查找";
+  $("continueSearch").classList.toggle("hidden", !summary?.continueLabel);
+  $("viewSearchFailures").classList.toggle("hidden", !summary?.report);
+  $("retrySearchFailures").classList.toggle("hidden", !summary?.canRetry);
+  $("searchActions").classList.toggle(
+    "hidden",
+    !summary?.continueLabel && !summary?.report && !summary?.canRetry,
+  );
+}
+async function runSearch(action) {
   if (model.busy) return;
   $("filterError").classList.add("hidden");
   const config = collectConfig(),
@@ -862,51 +917,61 @@ async function runSearch() {
     $("filterError").scrollIntoView({ block: "nearest" });
     return;
   }
-  if (config.filters.cover.enabled)
-    await api("visionToken", { token: $("visionToken").value.trim() });
-  model.results = [];
-  model.selected = new Set();
-  model.tablePages.results = 0;
+  const request = searchRequest(config, model.searchSummary, action);
+  if (!action) {
+    model.results = [];
+    model.selected = new Set();
+    model.tablePages.results = 0;
+    model.searchSummary = null;
+  }
   model.searchState = "running";
   step(2);
   setBusy(true);
   $("resultsTitle").textContent = "正在查找符合条件的歌曲…";
-  $("resultsHint").textContent = "查找结束后，可勾选歌曲并下载。";
+  $("resultsHint").textContent = model.searchSummary?.hint || "查找结束后，可勾选歌曲并下载。";
+  $("searchActions").classList.add("hidden");
   $("searchProgress").querySelector("span").textContent = "正在查找歌曲…";
   $("searchProgress").classList.remove("hidden");
   $("searchNotice").classList.add("hidden");
   $("searchAgain").classList.add("hidden");
-  $("cancelSearch").disabled = false;
+  $("cancelSearch").disabled = config.filters.cover.enabled;
   $("cancelSearch").classList.remove("hidden");
   status("正在查找歌曲…");
   try {
-    const result = await api("search", config);
-    model.results = result.songs;
-    model.searchState = result.cancelled ? "cancelled" : "done";
-    $("resultsTitle").textContent = result.cancelled
-      ? `搜索已停止 · 已找到 ${result.songs.length} 首`
-      : result.songs.length
-        ? `找到 ${result.songs.length} 首符合条件的歌曲`
-        : "没有找到符合条件的歌曲";
-    $("resultsHint").textContent =
-      `已读取 ${result.scanned} 首 · ${result.cancelled ? "仅展示停止前已找到的结果" : result.truncated ? "已达到数量或页数上限，可调整条件继续查找" : "本次搜索完成"}${result.songs.length ? " · 勾选后再下载" : ""}`;
-    if (result.warnings.length || !result.songs.length) {
-      $("searchNotice").textContent = result.warnings.length
-        ? `部分内容未能读取：${result.warnings.slice(0, 3).join("；")}`
-        : "试试降低筛选要求、清空关键词，或增加检索页数。缺少已启用指标的歌曲会被过滤。";
-      $("searchNotice").classList.remove("hidden");
+    if (config.filters.cover.enabled) {
+      await api("visionToken", { token: $("visionToken").value.trim() });
+      $("cancelSearch").disabled = false;
     }
-    status(
-      `${result.cancelled ? "搜索已停止 · " : ""}找到 ${result.songs.length} 首歌曲${result.songs.length ? " · 选择喜欢的歌曲再下载" : " · 可调整条件重新查找"}`,
-    );
+    const result = await api("search", request);
+    const { songs, selected, ...summary } = searchView(config, result, model.selected);
+    const chosen = await chooseVersions(songs);
+    if (!chosen) throw new Error("已取消版本选择，未使用本次结果");
+    if (chosen.length < songs.length) {
+      summary.complete = false;
+      summary.hint += ` · 选版后 ${chosen.length} 首`;
+    }
+    model.results = chosen;
+    model.searchRun = { config, executedAt: new Date().toISOString(), scanned: result.scanned,
+      matched: result.matched, unknown: result.unknown, complete: summary.complete, snapshot: result.snapshot };
+    model.selected = selected;
+    model.searchSummary = summary;
+    model.searchState = result.cancelled ? "cancelled"
+      : result.readComplete && !result.failed ? "done" : "partial";
+    $("resultsTitle").textContent = summary.title;
+    $("resultsHint").textContent = summary.hint;
+    $("searchNotice").textContent = summary.notice;
+    $("searchNotice").classList.toggle("hidden", !summary.notice);
+    status(summary.title);
   } catch (e) {
     model.searchState = "error";
-    $("searchNotice").textContent = e.message;
+    const message = searchMessage(e.message) || "请检查来源后重新查找。";
+    $("searchNotice").textContent = message;
     $("searchNotice").classList.remove("hidden");
     $("resultsTitle").textContent = "这次查找没有完成";
-    $("resultsHint").textContent = "按提示调整后，可以重新查找。";
-    throw e;
+    $("resultsHint").textContent = model.searchSummary?.hint || "按提示调整后，可以重新查找。";
+    status(message);
   } finally {
+    showSearchActions(model.searchSummary);
     setBusy(false);
     $("searchProgress").classList.add("hidden");
     $("searchAgain").classList.remove("hidden");
@@ -914,22 +979,42 @@ async function runSearch() {
     $("cancelSearch").classList.add("hidden");
   }
 }
-async function exportSongs(ids, details = {}, asCopy = false) {
+async function exportSongs(ids, details = {}, asCopy = false, run = null) {
   if (!ids.length) throw new Error("请先勾选歌曲");
-  const songs = ids.map((id) =>
-    typeof id === "string" ? lookup(id) || id : id,
-  );
+  let songs = ids.map((id) => typeof id === "string" ? lookup(id) : id);
+  if (songs.some((song) => !song)) throw new Error("部分歌曲信息已失效，请重新选择");
+  const compare = run && $("comparePlaylist").checked;
+  if (compare && !model.playlist.length) throw new Error("请先在“我的歌单”中打开要比较的歌单");
+  const complete = !run || (run.complete && songs.length === model.results.length);
+  let previous = compare ? model.playlist : [];
+  let review;
+  do {
+    review = await reviewExport(songs, { previous, complete, details });
+    if (!review) return;
+    if (review.resolve) {
+      const resolved = await api("completeReferences", { songs: review.missing });
+      const byId = new Map(resolved.map((s) => [s.id.toLowerCase(), s]));
+      const update = (song) => !song.hash && byId.has(song.id?.toLowerCase())
+        ? { ...song, ...byId.get(song.id.toLowerCase()) } : song;
+      songs = songs.map(update);
+      previous = previous.map(update);
+      toast(`已补全 ${resolved.length} 首，请重新确认`);
+    }
+  } while (review.resolve);
+  const { ready, format, missing } = review;
   const file = await api("pick", {
-    save: true,
-    title: "保存 Beat Saber 歌单",
-    playlistTitle: asCopy
-      ? (details.title || "我的歌单") + " - 副本"
-      : details.title?.trim(),
+    save: true, kind: format,
+    title: format === "hashes" ? "保存 Hash 清单" : "保存 Beat Saber 歌单",
+    playlistTitle: asCopy ? (details.title || "我的歌单") + " - 副本" : details.title?.trim(),
   });
   if (!file) return;
-  const r = await api("exportPlaylist", { ids: songs, file, details });
-  toast(`已导出 ${r.count} 首歌曲的歌单`);
-  return r;
+  if (model.playlistFile && file.toLowerCase() === model.playlistFile.toLowerCase())
+    throw new Error("请选择新的文件名。原位保存请在“我的歌单”中操作，以检查外部修改。");
+  const record = run && $("keepRecord").checked ? { ...run, complete } : undefined;
+  const r = await api("exportPlaylist", { ids: ready, file, details, format, missing, record });
+  toast(`已导出 ${r.count} 首 · ${r.files.length} 卷 · 附加报告 ${r.reports.length} 份`);
+  if (format === "bplist" && r.files.length === 1 && ready.length === ids.length && !missing.length)
+    return { ...r, songs: ready };
 }
 async function loadConfig(file) {
   if (model.busy) throw new Error("请先等待当前查找结束，再导入配置");
@@ -939,6 +1024,10 @@ async function loadConfig(file) {
   model.drafts[config.source] = config.input;
   selectSource(config.source, { preserve: true });
   showFilters(config.filters);
+  model.mapping = config.mapping;
+  model.mappingSource = config.input;
+  showMapping();
+  setRule(config.rule);
   $("maxResults").value = config.maxResults || 40;
   $("maxPages").value = config.maxPages || 10;
   $("startPage").value = Number(config.page || 0) + 1;
@@ -969,6 +1058,8 @@ document.addEventListener(
     if (el.dataset.source) selectSource(el.dataset.source);
     if (el.dataset.query != null) $("sourceInput").value = el.dataset.query;
     if (el.dataset.preset) {
+      if (model.rule && !window.confirm("切换预设会退出组合条件。若要先另存方案，请取消并点“保存筛选方案”。")) return;
+      setRule(null);
       showFilters(presetFilters(el.dataset.preset));
       document.querySelectorAll("[data-preset]").forEach((b) => {
         b.classList.toggle("selected", b === el);
@@ -981,7 +1072,7 @@ document.addEventListener(
         0,
         model.tablePages[key] + Number(el.dataset.direction),
       );
-      key === "results" ? renderResults() : renderLibrary();
+      key === "results" ? renderResults() : await renderLibrary();
     }
     if (el.dataset.detail) {
       const song = lookup(el.dataset.detail);
@@ -1008,7 +1099,7 @@ document.addEventListener(
       }
     }
     if (el.dataset.gamePreview) {
-      const song = model.library.find((s) => s.id === el.dataset.gamePreview);
+      const song = model.libraryRows.find((s) => s.id === el.dataset.gamePreview);
       if (!song) throw new Error("请重新扫描本地曲库后再预览");
       model.audio?.pause();
       model.audio = null;
@@ -1094,7 +1185,7 @@ document.addEventListener("change", (event) => {
       el.dataset.select === "results" ? model.selected : model.librarySelected;
     if (el.checked) set.add(el.dataset.id);
     else set.delete(el.dataset.id);
-    el.dataset.select === "results" ? renderResults() : renderLibrary();
+    el.dataset.select === "results" ? renderResults() : updateLibrarySelection();
     document
       .querySelector(
         `[data-select="${el.dataset.select}"][data-id="${CSS.escape(el.dataset.id)}"]`,
@@ -1120,6 +1211,7 @@ on("browseSource", "click", async () => {
   if (model.source === "cache") {
     const file = await api("pick", { kind: "cache" });
     if (file) $("sourceInput").value = file;
+    showMapping();
     return;
   }
   const files = await api("pick", {
@@ -1156,8 +1248,26 @@ on("acgCover", "click", () => {
   $("coverEnabled").checked = true;
   clearPresetSelection();
 });
-on("findSongs", "click", runSearch);
-on("searchAgain", "click", runSearch);
+on("findSongs", "click", () => runSearch());
+on("searchAgain", "click", () => runSearch());
+on("continueSearch", "click", () => runSearch("resume"));
+on("retrySearchFailures", "click", () => runSearch("retryFailed"));
+on("viewSearchFailures", "click", () => {
+  $("searchFailureList").value = model.searchSummary.report;
+  $("searchCopyStatus").textContent = "";
+  $("searchFailuresDialog").showModal();
+});
+on("copySearchFailures", "click", async () => {
+  const list = $("searchFailureList");
+  try {
+    await navigator.clipboard.writeText(list.value);
+    $("searchCopyStatus").textContent = "清单已复制";
+  } catch {
+    list.focus();
+    list.select();
+    $("searchCopyStatus").textContent = "已选中清单，请按 Ctrl+C 复制。";
+  }
+});
 on("cancelSearch", "click", async () => {
   $("cancelSearch").disabled = true;
   try {
@@ -1165,23 +1275,52 @@ on("cancelSearch", "click", async () => {
     if (model.busy) status("正在停止搜索，已读取的结果会保留…");
   } catch (e) {
     $("cancelSearch").disabled = false;
-    throw e;
+    throw new Error(searchMessage(e.message));
   }
+});
+on("sourceInput", "input", showMapping);
+on("editMapping", "click", async () => {
+  const input = $("sourceInput").value.trim();
+  if (!input) throw new Error("请先选择缓存文件");
+  const { sample, sourceVersion, partial } = await api("sample", { input });
+  sample.sourceVersion = sourceVersion;
+  sample.partial = partial;
+  const next = await editMapping(sample, activeMapping(input), input.split(/[\\/]/).pop().split("?")[0]);
+  if (next === undefined) return;
+  model.mapping = next;
+  model.mappingSource = input;
+  showMapping();
+});
+on("simpleRule", "click", () => setRule(null));
+on("editRule", "click", async () => {
+  const input = model.source === "cache" ? $("sourceInput").value.trim() : "";
+  const { sample } = await api("sample", { input, mapping: activeMapping(input) });
+  const filters = readFilters();
+  if (!model.rule && filters.cover.enabled)
+    throw new Error("组合条件只计算本地元数据。请先关闭封面识别，或继续使用普通筛选。");
+  const rule = await editRule(model.rule || fromFilters(filters), sample);
+  if (rule !== undefined) setRule(rule);
 });
 on("importConfig", "click", async () => {
   const file = await api("pick", { kind: "config" });
   if (file) await loadConfig(file);
 });
-on("saveConfig", "click", async () => {
+on("saveConfig", "click", () => saveScheme(false));
+on("shareConfig", "click", () => saveScheme(true));
+async function saveScheme(share) {
   const config = collectConfig(),
     errors = filterIssues(config.filters);
   if (errors.length) throw new Error(errors.join("；"));
+  if (share) {
+    config.input = "";
+    delete config.naming;
+  }
   const file = await api("pick", { kind: "config", save: true });
   if (file) {
     await api("configSave", { config, file });
-    toast("筛选方案已保存");
+    toast(share ? "已保存分享方案，已清空来源输入和命名设置" : "筛选方案已保存");
   }
-});
+}
 on("selectAllResults", "change", () => {
   model.selected = $("selectAllResults").checked
     ? new Set(model.results.map((s) => s.id))
@@ -1190,11 +1329,12 @@ on("selectAllResults", "change", () => {
 });
 on("selectAllLibrary", "change", () => {
   const checked = $("selectAllLibrary").checked;
-  for (const song of filteredLibrary()) {
-    if (checked) model.librarySelected.add(song.id);
-    else model.librarySelected.delete(song.id);
+  for (const id of model.libraryFiltered) {
+    if (checked) model.librarySelected.add(id);
+    else model.librarySelected.delete(id);
   }
-  renderLibrary();
+  for (const row of document.querySelectorAll('[data-select="library"]')) row.checked = checked;
+  updateLibrarySelection();
 });
 on("chooseOutput", "click", async () => {
   const folder = await api("pick", {
@@ -1219,6 +1359,7 @@ async function enqueueSongs(ids) {
       options: {
         output: model.snapshot.settings.output,
         skipExisting: $("skipExisting").checked,
+        exactVersion: $("playlistDownloadDialog").open && $("exactVersion").checked,
         ...downloadOptions($("downloadMode").value),
       },
     });
@@ -1240,15 +1381,18 @@ async function enqueueSongs(ids) {
 }
 on("downloadSelected", "click", async () => {
   if (!model.selected.size) throw new Error("请先选择歌曲");
-  await enqueueSongs([...model.selected]);
+  await enqueueSongs(model.results.filter((s) => model.selected.has(s.id))
+    .map(({ id, hash, name, mapper }) => ({ id, hash, name, mapper, imported: true })));
 });
-on("exportResults", "click", () => exportSongs([...model.selected]));
-on("exportLibrary", "click", () => exportSongs([...model.librarySelected]));
+on("exportResults", "click", () => exportSongs(
+  model.results.filter((s) => model.selected.has(s.id)), {}, false, model.searchRun,
+));
+on("exportLibrary", "click", async () => exportSongs(await selectedLibraryRows()));
 on("addResultsToPlaylist", "click", () =>
   addToPlaylist(model.selected, model.results),
 );
-on("addLibraryPlaylist", "click", () =>
-  addToPlaylist(model.librarySelected, model.library),
+on("addLibraryPlaylist", "click", async () =>
+  addToPlaylist(model.librarySelected, await selectedLibraryRows()),
 );
 on("chooseLibrary", "click", async () => {
   const folders = await api("pick", {
@@ -1283,7 +1427,7 @@ on("removeFolders", "click", () => removeFolders(selectedFolders()));
 on("refreshLibrary", "click", () => scanLibrary());
 function filterLibrary() {
   model.tablePages.library = 0;
-  renderLibrary();
+  return renderLibrary();
 }
 on("librarySearch", "input", filterLibrary);
 on("librarySource", "change", filterLibrary);
@@ -1291,9 +1435,11 @@ on("libraryExtraction", "change", filterLibrary);
 on("libraryDuplicatesOnly", "change", filterLibrary);
 on("deleteLibrarySongs", "click", async () => {
   if (model.scanning || !model.librarySelected.size) return;
+  const songs = await selectedLibraryRows();
+  const visible = new Set(model.libraryFiltered);
   const selections = await chooseLibraryCopies(
-    model.library.filter((s) => model.librarySelected.has(s.id)),
-    new Set(filteredLibrary()),
+    songs,
+    new Set(songs.filter((s) => visible.has(s.id))),
     $("librarySource").value,
   );
   if (!selections.length) return;
@@ -1306,7 +1452,7 @@ on("deleteLibrarySongs", "click", async () => {
       status("已取消删除本地歌曲");
       return;
     }
-    if (result.library) applyLibraryScan(result.library);
+    if (result.library) await applyLibraryScan(result.library);
     let message = `已将 ${result.deletedSongs} 份本地歌曲移到回收站`;
     if (result.failedSongs)
       message += `，${result.failedSongs} 份未能回收，详情见日志`;
@@ -1408,6 +1554,7 @@ async function savePlaylist(asCopy = false) {
     if (!result) return;
     model.playlistFile = result.file;
     model.playlistModified = result.modified;
+    if (result.songs) model.playlist = result.songs;
     if (direct) toast(`已保存《${result.title}》`);
     saveWorkingPlaylist(false);
     $("playlistSearch").value = "";
@@ -1547,10 +1694,17 @@ async function importPlaylist(merge, entry) {
   setBusy(true, true);
   try {
     const playlist = await api("importPlaylist", { file });
-    const added = merge
-      ? appendSongs(playlist.songs)
-      : loadPlaylist(playlist, file);
-    const duplicates = playlist.songs.length - added;
+    const candidates = merge ? [...model.playlist, ...playlist.songs] : playlist.songs;
+    const chosen = await chooseVersions(candidates);
+    if (!chosen) return;
+    const priorCount = merge ? model.playlist.length : 0;
+    if (merge) {
+      model.playlist = newPlaylistSongs([], chosen);
+      model.playlistSelected.clear();
+    } else loadPlaylist({ ...playlist, songs: chosen }, file);
+    const added = model.playlist.length - priorCount;
+    const duplicates = chosen.length - model.playlist.length;
+    const changed = candidates.length !== chosen.length;
     const summary = [
       merge ? `已合并，新增 ${added} 首` : `已导入 ${added} 首歌曲`,
       duplicates && `已跳过 ${duplicates} 首重复歌曲`,
@@ -1560,7 +1714,7 @@ async function importPlaylist(merge, entry) {
     $("playlistNotice").classList.toggle("hidden", summary.length === 1);
     renderPlaylist();
     status(summary.join(" · "));
-    saveWorkingPlaylist(merge && (model.playlistDirty || added > 0));
+    saveWorkingPlaylist(changed || (merge && (model.playlistDirty || added > 0)));
     if (entry?.isConnected) {
       const active = $("playlistList").querySelector('[aria-current="true"]');
       active?.setAttribute("aria-current", "false");
@@ -1657,6 +1811,7 @@ on("downloadPlaylist", "click", () => {
   const songs = selected ? selectedPlaylistSongs() : model.playlist;
   if (!songs.length) throw new Error("请先选择歌曲");
   playlistDownloadSongs = songs.slice();
+  $("exactVersion").checked = false;
   updateSkipHint();
   $("playlistDownloadTitle").textContent =
     (selected ? "下载已选歌曲 · " : "下载歌单 · ") + $("playlistTitle").value;
@@ -1679,12 +1834,13 @@ on("confirmPlaylistDownload", "click", async () => {
   $("confirmPlaylistDownload").disabled = true;
   try {
     await enqueueSongs(
-      playlistDownloadSongs.map(({ id, hash, name, mapper, imported }) => ({
+      playlistDownloadSongs.map(({ id, hash, name, mapper, imported, originalRef }) => ({
         id,
         hash,
         name,
         mapper,
         imported,
+        originalRef,
       })),
     );
     $("playlistDownloadDialog").close();
@@ -1709,24 +1865,75 @@ on("saveSettings", "click", async () => {
   });
   toast("设置已保存");
 });
-on("exportCache", "click", async () => {
+async function exportCache(share) {
   const file = await api("pick", { kind: "cache", save: true });
-  if (file) {
-    await api("cacheExport", { file });
-    toast("歌曲数据缓存已导出");
+  if (!file) return;
+  await api("cacheExport", { file, share });
+  toast(share ? "已导出精简缓存，已移除本地路径、封面和额外字段" : "歌曲数据缓存已导出");
+}
+on("exportCache", "click", () => exportCache(false));
+on("shareCache", "click", () => exportCache(true));
+async function saveSnapshot(online) {
+  const mapper = online ? $("snapshotMapper").value.trim() : undefined;
+  if (online && !mapper) throw new Error("请先填写要更新的谱师 ID 或主页");
+  const file = await api("pick", {
+    save: true, kind: "snapshot", title: online ? "选择新快照或更新同一谱师的快照" : "保存分块快照",
+  });
+  if (!file) return;
+  $("saveSnapshot").disabled = $("updateSnapshot").disabled = true;
+  $("cancelSnapshot").classList.remove("hidden");
+  const label = $("snapshotStatus");
+  label.textContent = online ? "正在核对分页…" : "正在逐块写入并验证…";
+  try {
+    const r = await api("maintainSnapshot", {
+      file, mapper, maxPages: Number($("snapshotPages").value),
+      share: $("compactSnapshot").checked, gzip: $("gzipSnapshot").checked,
+    });
+    const pages = online ? `已检查 ${r.checkedPages} 页。` : "";
+    label.textContent = pages + (r.saved
+      ? `已保存 ${r.count} 首，本次 ${r.chunks} 块，文件名前缀 ${r.chunkPrefix} 。` +
+        (r.removed.length ? "精简时移除 " + r.removed.slice(0, 12).join("、") : "")
+      : `${r.reason || "尚未完成"}，待核对 ${r.unresolved} 项。未替换原快照。` +
+        (r.canRetry ? "再次选择相同文件继续。" : "请检查来源或增加页数。"));
+  } catch (error) {
+    label.textContent = "未生成新快照。" + searchMessage(error.message);
+  } finally {
+    $("saveSnapshot").disabled = $("updateSnapshot").disabled = false;
+    $("cancelSnapshot").classList.add("hidden");
   }
-});
+}
+on("saveSnapshot", "click", () => saveSnapshot(false));
+on("updateSnapshot", "click", () => saveSnapshot(true));
+on("cancelSnapshot", "click", () => api("cancelSnapshot"));
+
+async function inspectCache(input) {
+  if (!input) throw new Error("请先选择文件或填写缓存链接");
+  const p = await api("cacheInspect", { input, mapping: activeMapping(input) });
+  const dialog = $("cacheDialog");
+  $("cacheSummary").textContent =
+    `共 ${p.total} 条，可识别 ${p.valid}，缺少标识或 Hash ${p.missing}。预计新增 ${p.added}，更新 ${p.updated}，跳过 ${p.skipped}，冲突 ${p.conflicts}。` +
+    (p.exportedAt ? " 来源时间 " + p.exportedAt : "");
+  $("confirmCache").disabled = !p.added && !p.updated;
+  dialog.returnValue = "cancel";
+  dialog.showModal();
+  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  if (dialog.returnValue === "merge") {
+    const count = await api("cacheConfirm", { token: p.token });
+    toast(`已合并 ${count} 条元数据`);
+    return;
+  }
+  await api("cacheDiscard");
+  if (dialog.returnValue !== "preview") return;
+  model.drafts.cache = input;
+  selectSource("cache", { preserve: true });
+  goPage("discover");
+  step(1);
+  toast("已选择缓存，可调整筛选条件后查找");
+}
+on("inspectCache", "click", () => inspectCache($("sourceInput").value.trim()));
 on("importCache", "click", async () => {
   const file = await api("pick", { kind: "cache" });
-  if (file) {
-    model.drafts.cache = file;
-    selectSource("cache", { preserve: true });
-    showFilters(defaultFilters());
-    clearPresetSelection();
-    goPage("discover");
-    step(1);
-    toast("缓存来源已选择，点击“查找符合条件的歌曲”读取");
-  }
+  if (file) await inspectCache(file);
 });
 on("enrichLibrary", "click", async () => {
   if (!model.library.length) throw new Error("请先在本地曲库扫描歌曲");
@@ -1781,8 +1988,10 @@ window.beatspider.onEvent((event) => {
     renderLogs();
     status(event.data.message);
   } else if (event.type === "progress") {
-    status(event.data.message);
-    $("searchProgress").querySelector("span").textContent = event.data.message;
+    const message = model.searchState === "running"
+      ? searchMessage(event.data.message) : event.data.message;
+    status(message);
+    $("searchProgress").querySelector("span").textContent = message;
   }
 });
 async function initialize() {
@@ -1791,6 +2000,8 @@ async function initialize() {
   showFilters(presetFilters("all"));
   selectSource("online", { preserve: true });
   model.snapshot = await api("init");
+  initializeGuide({ goPage, step, selectSource, model, toast });
+  observeCovers(api);
   model.directories = model.snapshot.settings.libraryFolders.map((folder) => ({
     folder,
   }));

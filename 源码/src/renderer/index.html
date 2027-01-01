@@ -12,6 +12,10 @@
     <link rel="stylesheet" href="styles/layout.css" />
     <link rel="stylesheet" href="styles/pages.css" />
     <link rel="stylesheet" href="styles/preview.css" />
+    <link rel="stylesheet" href="styles/mapping.css" />
+    <link rel="stylesheet" href="styles/playlist-review.css" />
+    <link rel="stylesheet" href="styles/rule-editor.css" />
+    <link rel="stylesheet" href="styles/guide.css" />
   </head>
   <body>
     <aside class="sidebar">
@@ -49,7 +53,8 @@
           <span data-icon="settings"></span>设置与工具
         </button>
         <div class="sidebar-version">
-          <span class="dot"></span> NEXT · 4.2.0 <span>本地运行</span>
+          <span class="dot"></span> 4.3.0
+          <button data-page="help" title="查看新增功能的使用提醒">部分功能不稳定</button>
         </div>
       </div>
     </aside>
@@ -61,14 +66,26 @@
         </div>
         <div class="top-actions">
           <span class="privacy-note"
-            ><span class="dot"></span>文件保存在你的电脑</span
-          ><button class="button small ghost" data-page="help">
+            ><span class="dot"></span>文件保存在你的电脑</span>
+          <button class="button small secondary" data-start-guide>
+            <span data-icon="sparkles"></span>新手练习
+          </button>
+          <button class="button small ghost" data-page="help">
             <span data-icon="help"></span>使用指南
           </button>
         </div>
       </header>
       <main id="mainContent">
         <section class="page" id="page-discover" data-current-step="1">
+          <aside id="guideWelcome" class="guide-welcome hidden" aria-label="新手导引">
+            <div class="guide-symbol" data-icon="sparkles"></div>
+            <div>
+              <strong>第一次用？跟着筛出两首歌</strong>
+              <p>用 4 首示例试一遍筛选和导出，不用准备文件，也不会改动你的歌单。</p>
+            </div>
+            <button class="button primary small" data-start-guide>开始练习 <span data-icon="arrow"></span></button>
+            <button class="text-button" id="skipWelcome">跳过</button>
+          </aside>
           <div class="hero">
             <div>
               <div class="eyebrow">少一点设置，多一点音乐</div>
@@ -106,7 +123,7 @@
               <div class="section-heading">
                 <h2>歌曲来源</h2>
                 <button id="importConfig" class="button ghost small">
-                  <span data-icon="import"></span>导入旧版配置
+                  <span data-icon="import"></span>导入筛选方案
                 </button>
               </div>
               <div class="source-grid" id="sourceGrid">
@@ -197,6 +214,8 @@
                 <p id="sourceHint" class="field-hint">
                   留空可浏览 BeatSaver 高评分歌曲。
                 </p>
+                <button type="button" class="button secondary small hidden" id="inspectCache">预检与合并缓存</button>
+                <button type="button" class="button secondary small hidden" id="editMapping">映射字段</button>
                 <div class="quick-chips" id="quickChips">
                   <button data-query="anime">动漫歌曲</button
                   ><button data-query="j-pop">J-POP</button
@@ -207,7 +226,8 @@
             </section>
             <section class="filter-options" aria-label="筛选条件">
               <div class="section-heading">
-                <h2>按难度筛选</h2>
+                <h2>筛选条件</h2>
+                <button class="button secondary small" id="editRule">组合条件</button>
               </div>
               <div class="preset-grid">
                 <button
@@ -244,6 +264,10 @@
                 除“自由探索”外，其余方案限人工制作、评分 ≥ 80%、时长 1–4 分钟。切换方案将替换当前条件。
               </p>
               <div class="filter-grid" id="commonRanges"></div>
+              <div class="notice subtle hidden" id="rulePanel">
+                <span id="ruleStatus" role="status"></span>
+                <button class="text-button" id="simpleRule">恢复普通筛选</button>
+              </div>
               <div class="filter-select-row">
                 <label
                   >排位类型<select id="rankedFilter">
@@ -453,6 +477,7 @@
                 ><span data-icon="shield"></span>先看结果，再决定下载</span
               >
               <div class="button-group">
+                <button class="text-button" id="shareConfig">分享方案</button>
                 <button class="button ghost" id="saveConfig">
                   保存筛选方案</button
                 ><button class="button primary" id="findSongs">
@@ -489,6 +514,17 @@
               class="notice warning hidden"
               role="status"
             ></div>
+            <div id="searchActions" class="notice subtle hidden">
+              <button class="button small primary hidden" id="continueSearch">
+                继续查找
+              </button>
+              <button class="button small secondary hidden" id="viewSearchFailures">
+                查看失败项
+              </button>
+              <button class="button small secondary hidden" id="retrySearchFailures">
+                重试可恢复项
+              </button>
+            </div>
             <div class="results-layout">
               <div class="results-main">
                 <div class="table-card">
@@ -565,8 +601,11 @@
                   id="exportResults"
                   disabled
                 >
-                  <span data-icon="list"></span>只导出歌单 .bplist
+                  <span data-icon="list"></span>导出歌单或 Hash
                 </button>
+                <label class="field-hint"><input type="checkbox" id="comparePlaylist" /> 与“我的歌单”当前草稿比较</label>
+                <p class="field-hint hidden" id="compareHint">先在“我的歌单”打开旧歌单，再点“导出歌单或 Hash”核对新增歌曲和版本变化。</p>
+                <label class="field-hint"><input type="checkbox" id="keepRecord" /> 另存本地维护记录（含方案和来源）</label>
                 <button class="text-button" data-page="help">
                   下载之后怎么放进游戏？ ↗
                 </button>
@@ -953,13 +992,35 @@
                 <div class="vertical-buttons">
                   <button class="button secondary" id="exportCache">
                     <span data-icon="export"></span>导出数据缓存</button
+                  ><button class="button secondary" id="shareCache" title="只保留筛选字段和版本标识，移除本地路径、内嵌封面与自定义字段">
+                    <span data-icon="export"></span>导出分享精简版</button
                   ><button class="button secondary" id="importCache">
-                    <span data-icon="import"></span>导入缓存 JSON</button
+                    <span data-icon="import"></span>打开 JSON 或分块快照</button
                   ><button class="button secondary" id="enrichLibrary">
                     <span data-icon="refresh"></span>更新曲库在线信息</button
                   ><button class="button secondary" id="packFolder">
                     <span data-icon="package"></span>将歌曲目录打包为 ZIP
                   </button>
+                </div>
+              </div>
+              <div class="card">
+                <h2>分块快照</h2>
+                <p class="field-hint">快照会保存这一刻的歌曲资料。想离线反复筛歌，或把资料带到另一台电脑时再用它。只想找歌可以跳过。</p>
+                <details class="snapshot-help">
+                  <summary>怎么备份、分享和恢复？</summary>
+                  <p>点“保存本机缓存快照”，得到一份 .bssnap 清单和几个数据文件。打开时，从上方“打开 JSON 或分块快照”选择清单。</p>
+                  <p>分享时保留“精简分享”，另存到空目录，只带新清单和它列出的数据文件。gzip 会压缩文件，默认勾选即可。</p>
+                  <p>同名更新后，可打开以 .previous.bssnap 结尾的旧清单恢复上次数据。旧文件可能含个人信息，请勿一起分享。</p>
+                </details>
+                <div class="vertical-buttons">
+                  <label><input type="checkbox" id="compactSnapshot" checked /> 精简分享，去除本地信息和封面</label>
+                  <label><input type="checkbox" id="gzipSnapshot" checked /> gzip 压缩分块</label>
+                  <button class="button secondary" id="saveSnapshot">保存本机缓存快照</button>
+                  <label>谱师 ID 或主页<input id="snapshotMapper" placeholder="BeatSaver 数字 ID" /></label>
+                  <label>每次最多检查页数<input type="number" id="snapshotPages" value="10" min="1" max="500" /></label>
+                  <button class="button secondary" id="updateSnapshot">联网更新谱师快照</button>
+                  <button class="button ghost hidden" id="cancelSnapshot">停止快照任务</button>
+                  <p id="snapshotStatus" class="field-hint" role="status">仅手动运行。重试时用原来的保存位置和文件名。更新不完整时会保留上次快照。</p>
                 </div>
               </div>
               <div class="card">
@@ -985,6 +1046,17 @@
           </div>
         </section>
         <section class="page hidden" id="page-help">
+          <aside class="guide-release-note" aria-label="新版使用提醒">
+            <strong>部分新增功能尚不稳定</strong>
+            <p>组合筛选、字段映射、快照更新和歌单差异预览可能出现结果偏差。请先备份重要歌单和缓存，核对结果后再保存。</p>
+          </aside>
+          <section class="card guide-index" aria-labelledby="guideIndexTitle">
+            <div class="section-heading">
+              <h2 id="guideIndexTitle">想做什么？选一项看步骤</h2>
+              <button class="button secondary small" data-start-guide>用示例练一遍</button>
+            </div>
+            <div id="guideTopics"></div>
+          </section>
           <div class="page-heading">
             <div>
               <div class="eyebrow">第一次用？从这里开始</div>
@@ -1093,7 +1165,7 @@
               data-external="https://github.com/WGzeyu/BeatSpider"
             >
               项目与许可证 ↗</button
-            ><span>新版 UI 与独立功能模块 · 4.2.0</span>
+            ><span>BeatSpider Next 4.3.0</span>
           </div>
         </section>
       </main>
@@ -1106,6 +1178,46 @@
       </footer>
     </div>
     <div id="toast" role="status" class="toast hidden"></div>
+    <dialog id="practiceDialog" aria-labelledby="practiceTitle" aria-describedby="practiceIntro">
+      <header>
+        <span id="practiceProgress"></span>
+        <button id="exitPractice" class="text-button">退出练习 <span aria-hidden="true">×</span></button>
+      </header>
+      <h2 id="practiceTitle" tabindex="-1"></h2>
+      <p id="practiceIntro"></p>
+      <div id="practiceBody"></div>
+      <p id="practiceTip" role="status"></p>
+      <footer>
+        <button class="button secondary" id="practiceBack">上一步</button>
+        <button class="text-button" id="practiceHelp">查看功能指南</button>
+        <button class="button primary push-right" id="practiceNext"></button>
+      </footer>
+    </dialog>
+    <dialog id="cacheDialog" aria-labelledby="cacheHeading">
+      <form method="dialog">
+        <h2 id="cacheHeading">缓存预检</h2>
+        <p id="cacheSummary"></p>
+        <p class="muted">第一次建议选“仅本次筛选”，先看看能找到哪些歌。想留着以后离线用，再选“合并入缓存”。合并会跳过冲突项，不改动歌曲文件。</p>
+        <div class="button-group">
+          <button class="button ghost" value="cancel">取消</button>
+          <button class="button secondary" value="preview" autofocus>仅本次筛选</button>
+          <button class="button primary" value="merge" id="confirmCache">合并入缓存</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="searchFailuresDialog" aria-labelledby="searchFailuresHeading">
+      <form method="dialog">
+        <h2 id="searchFailuresHeading">查找失败项</h2>
+        <textarea id="searchFailureList" aria-label="失败清单" rows="12" readonly></textarea>
+        <p id="searchCopyStatus" class="field-hint" role="status"></p>
+        <div class="button-group">
+          <button type="button" class="button secondary" id="copySearchFailures">
+            复制清单
+          </button>
+          <button class="button primary push-right" autofocus>关闭</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="libraryCopiesDialog" aria-labelledby="libraryCopiesHeading">
       <form method="dialog">
         <h2 id="libraryCopiesHeading">选择要删除的本地文件</h2>
@@ -1190,6 +1302,8 @@
     <dialog id="playlistDownloadDialog" aria-labelledby="playlistDownloadTitle">
       <h2 id="playlistDownloadTitle">下载歌单</h2>
       <div id="playlistDownloadOptions"></div>
+      <label class="check"><input type="checkbox" id="exactVersion" /> 按歌单 Hash 补齐指定版本</label>
+      <p class="field-hint">仅在能核实版本时保存。同名旧文件不会被覆盖，缺少 Hash 时沿用歌曲排重。</p>
       <p
         class="notice error hidden"
         id="playlistDownloadError"

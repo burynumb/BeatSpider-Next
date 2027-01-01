@@ -8,6 +8,32 @@ export const escapeHTML = (value) =>
       ],
   );
 const h = escapeHTML;
+const versionLabels = new Map([
+  ["exact", "已有指定版本"],
+  ["other", "仅有其他版本"],
+  ["same", "已有同首"],
+  ["unknown", "版本待确认"],
+  ["missing", "本地未找到"],
+  ["conflict", "身份冲突"],
+]);
+function versionHTML(song) {
+  const status = song.versionStatus;
+  const label = versionLabels.get(status);
+  if (!label) return "";
+  const color = status === "exact" ? "" : status === "same" ? " blue" : " amber";
+  const badge = `<span class="tag${color}">${label}</span>`;
+  // Keep the reference on this row. A detail lookup by ID can return another version.
+  const lines = [];
+  if (status === "conflict") lines.push(`ID · ${song.id}`);
+  if (song.hash && ["exact", "other", "conflict"].includes(status))
+    lines.push(`指定 Hash · ${song.hash}`);
+  if (["exact", "other", "same"].includes(status) && song.versionPaths?.length) {
+    lines.push(status === "other" ? "其他版本位置" : "可用位置");
+    lines.push(...song.versionPaths);
+  }
+  if (!lines.length) return badge;
+  return `<details><summary>${badge}</summary><div class="source-path">${lines.map(h).join("<br>")}</div></details>`;
+}
 export const duration = (value) =>
   Number.isFinite(Number(value)) && value != null
     ? `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`
@@ -26,13 +52,18 @@ export function validMedia(url) {
     return false;
   }
 }
+export function validCoverData(value) {
+  return typeof value === "string" &&
+    /^data:image\/(?:jpeg|png);base64,[a-z0-9+/]+={0,2}$/i.test(value);
+}
 export function coverHTML(song) {
-  const valid =
-    validMedia(song.cover) ||
-    /^data:image\/(?:jpeg|png);base64,[a-z0-9+/=]+$/i.test(song.cover || "");
-  return valid
-    ? `<img class="song-cover" src="${h(song.cover)}" loading="lazy" alt="">`
-    : `<span class="song-cover">${icon("music")}</span>`;
+  if (validCoverData(song.cover) || validMedia(song.cover))
+    return `<img class="song-cover" src="${h(song.cover)}" loading="lazy" alt="">`;
+  const local = song.local || song.localPath || song.localSources?.length;
+  const hash = song.originalRef?.hash || (song.versionStatus === "exact" && song.hash);
+  const marker = local && song.id && song.versionStatus !== "conflict"
+    ? ` data-local-cover="${h(song.id)}"` + (hash ? ` data-cover-hash="${h(hash)}"` : "") : "";
+  return `<span class="song-cover"${marker}>${icon("music")}</span>`;
 }
 export function emptyHTML(title, description, iconName = "music") {
   return `<div class="empty-state"><div class="empty-icon">${icon(iconName)}</div><h3>${h(title)}</h3><p>${h(description)}</p></div>`;
@@ -42,36 +73,8 @@ export function sourceFolders(song) {
     ...new Set((song.localSources || []).flatMap((source) => source.folders)),
   ];
 }
-// The scanner has already merged overlapping roots into one entry per path.
-export const hasDuplicate = (song) => song.localSources?.length > 1;
-function libraryExtraction(song) {
-  // A merged song can have a ZIP as its primary file and a folder elsewhere.
-  if (!song.localSources?.length) return song.localType;
-  return song.localSources.some((s) => s.type === "directory")
-    ? "directory"
-    : "zip";
-}
-export function filterLibrarySongs(
-  songs,
-  { search = "", source = "", extraction = "", duplicatesOnly = false } = {},
-) {
-  const q = search.trim().toLowerCase();
-  const matches = (value) =>
-    String(value || "")
-      .toLowerCase()
-      .includes(q);
-  return songs.filter((song) => {
-    if (duplicatesOnly && !hasDuplicate(song)) return false;
-    if (source && !song.localSources?.some((s) => s.folders.includes(source)))
-      return false;
-    if (extraction && libraryExtraction(song) !== extraction) return false;
-    return (
-      !q ||
-      [song.name, song.mapper, song.subtitle, song.id].some(matches) ||
-      song.localSources?.some((s) => matches(s.path))
-    );
-  });
-}
+import { PAGE_SIZE, libraryExtraction, hasDuplicate } from "../../core/library-view.mjs";
+export { filterLibrarySongs, hasDuplicate } from "../../core/library-view.mjs";
 export function foldersHTML(directories, scanning) {
   if (!directories.length)
     return '<p class="muted">点击“添加文件夹”，可一次选择多个歌曲目录。</p>';
@@ -141,6 +144,7 @@ export function songsHTML(
   scope,
   page = 0,
   showLocations = false,
+  total = songs.length,
 ) {
   if (!songs.length)
     return emptyHTML(
@@ -150,9 +154,9 @@ export function songsHTML(
         : "先选择歌曲来源和筛选条件，再点击“开始查找”。",
       scope === "library" ? "library" : "search",
     );
-  const size = 30,
-    current = Math.min(page, Math.max(0, Math.ceil(songs.length / size) - 1)),
-    rows = songs.slice(current * size, (current + 1) * size);
+  const size = PAGE_SIZE,
+    current = Math.min(page, Math.max(0, Math.ceil(total / size) - 1)),
+    rows = total > songs.length ? songs : songs.slice(current * size, (current + 1) * size);
   return `<table class="songs-table"><thead><tr><th></th><th>歌曲 / 谱师</th>${scope === "library" ? "<th>来源目录</th>" : ""}<th>时长</th><th>块/秒</th><th>评分</th><th></th></tr></thead><tbody>${rows
     .map((s) => {
       const nps = (s.diffs || [])
@@ -166,7 +170,7 @@ export function songsHTML(
         ? libraryExtraction(s) === "directory"
           ? " · 已解压"
           : " · ZIP"
-        : s.local
+        : s.local && !s.versionStatus
           ? " · 本地"
           : "";
       const locations =
@@ -178,6 +182,8 @@ export function songsHTML(
         <td><div class="song-cell">${coverHTML(s)}<div class="song-copy">
           <button class="song-title" title="${h(s.name)}" data-detail="${h(s.id)}">${h(s.name)}</button>
           <span class="song-subtitle">${h(s.mapper || "未知谱师")}${label}</span>
+          ${s.reasons?.length ? `<details><summary>命中原因</summary>${h([...s.reasons, ...(s.difficulties || [])].join(" · "))}</details>` : ""}
+          ${versionHTML(s)}
         </div></div></td>
         ${library ? sourceCell(s) : ""}
         <td>${duration(s.duration)}<span class="song-subtitle">${s.bpm != null ? h(s.bpm) + " BPM" : ""}</span></td>
@@ -188,7 +194,7 @@ export function songsHTML(
     })
     .join(
       "",
-    )}</tbody></table>${songs.length > size ? `<div class="table-actions"><span class="muted">${current * size + 1}–${Math.min((current + 1) * size, songs.length)} / ${songs.length} 首</span><div class="button-group push-right"><button class="button secondary small" data-table-page="${scope}" data-direction="-1" ${current === 0 ? "disabled" : ""}>上一页</button><span class="muted">${current + 1} / ${Math.ceil(songs.length / size)}</span><button class="button secondary small" data-table-page="${scope}" data-direction="1" ${(current + 1) * size >= songs.length ? "disabled" : ""}>下一页</button></div></div>` : ""}`;
+    )}</tbody></table>${total > size ? `<div class="table-actions"><span class="muted">${current * size + 1}–${Math.min((current + 1) * size, total)} / ${total} 首</span><div class="button-group push-right"><button class="button secondary small" data-table-page="${scope}" data-direction="-1" ${current === 0 ? "disabled" : ""}>上一页</button><span class="muted">${current + 1} / ${Math.ceil(total / size)}</span><button class="button secondary small" data-table-page="${scope}" data-direction="1" ${(current + 1) * size >= total ? "disabled" : ""}>下一页</button></div></div>` : ""}`;
 }
 export function queueHTML(queue) {
   if (!queue.length)
@@ -264,7 +270,7 @@ export function playlistHTML(songs, selected = new Set()) {
           <input type="checkbox" data-select="playlist" data-id="${h(s.id)}" aria-label="选择 ${h(s.name)}" ${selected.has(s.id) ? "checked" : ""}>
           <span class="playlist-number">${String(i + 1).padStart(2, "0")}</span>
           ${coverHTML(s)}
-          <div class="song-copy"><button class="song-title" data-detail="${h(s.id)}">${h(s.name)}</button><span class="song-subtitle">${h(s.mapper)} · ${duration(s.duration)}</span></div>
+          <div class="song-copy"><button class="song-title" data-detail="${h(s.id)}">${h(s.name)}</button><span class="song-subtitle">${h(s.mapper)} · ${duration(s.duration)}</span>${versionHTML(s)}</div>
           <button class="icon-button" data-reorder="${i}" data-direction="-1" ${i === 0 ? "disabled" : ""} title="上移" aria-label="上移 ${h(s.name)}">↑</button>
           <button class="icon-button" data-reorder="${i}" data-direction="1" ${i === songs.length - 1 ? "disabled" : ""} title="下移" aria-label="下移 ${h(s.name)}">↓</button>
           <button class="icon-button" data-remove="${i}" title="从当前歌单移除" aria-label="移除 ${h(s.name)}">×</button>

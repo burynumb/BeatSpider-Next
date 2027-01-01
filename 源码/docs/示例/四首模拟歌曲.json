@@ -1,0 +1,108 @@
+{
+  "docs": [
+    {
+      "id": "a",
+      "metadata": {
+        "songName": "测试曲 A 🎵",
+        "levelAuthorName": "示例谱师"
+      },
+      "stats": {
+        "score": 0.8
+      },
+      "tags": [
+        "anime"
+      ],
+      "versions": [
+        {
+          "state": "Published",
+          "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "diffs": [
+            {
+              "characteristic": "Standard",
+              "difficulty": "Normal",
+              "nps": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "metadata": {
+        "songName": "测试曲 B 🎵",
+        "levelAuthorName": "示例谱师"
+      },
+      "stats": {
+        "score": 0.8
+      },
+      "tags": [
+        "anime"
+      ],
+      "versions": [
+        {
+          "state": "Published",
+          "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "diffs": [
+            {
+              "characteristic": "Standard",
+              "difficulty": "Expert",
+              "nps": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "metadata": {
+        "songName": "测试曲 C 🎵",
+        "levelAuthorName": "示例谱师"
+      },
+      "stats": {
+        "score": 0.8
+      },
+      "tags": [
+        "tech"
+      ],
+      "versions": [
+        {
+          "state": "Published",
+          "hash": "cccccccccccccccccccccccccccccccccccccccc",
+          "diffs": [
+            {
+              "characteristic": "Standard",
+              "difficulty": "Normal",
+              "nps": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d",
+      "metadata": {
+        "songName": "测试曲 D 🎵",
+        "levelAuthorName": "示例谱师"
+      },
+      "stats": {
+        "score": 0.8
+      },
+      "tags": [
+        "tech"
+      ],
+      "versions": [
+        {
+          "state": "Published",
+          "hash": "dddddddddddddddddddddddddddddddddddddddd",
+          "diffs": [
+            {
+              "characteristic": "Standard",
+              "difficulty": "Expert",
+              "nps": 7
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -141,8 +141,17 @@
   font-size: 13px;
   margin: 20px 9px 0;
 }
-.sidebar-version > span:last-child {
+.sidebar-version button {
   margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: #ffe4a8;
+  background: #ffcb641a;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sidebar-version button:hover {
+  text-decoration: underline;
 }
 .workspace {
   margin-left: 226px;

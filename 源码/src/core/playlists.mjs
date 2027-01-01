@@ -134,15 +134,8 @@ export async function readPlaylist(
   };
 }
 
-export function playlistDocument(songs, details = {}) {
-  return {
-    playlistTitle: details.title || "我的 BeatSpider 歌单",
-    playlistAuthor: details.author || "BeatSpider Next",
-    playlistDescription: details.description || "",
-    songs,
-    customData: { syncURL: "" },
-  };
-}
+import { playlistDocument } from "./playlist-export.mjs";
+export { playlistDocument };
 
 function serializePlaylist(data, count) {
   if (count > MAX_SONGS) throw new Error("歌单超过 10000 首，请拆分后再保存");
@@ -289,8 +282,20 @@ function entryForSong(song) {
 // Keep per-song metadata (including difficulties) and the original representation
 // of ID-only entries. The editor displays a single row for duplicate references.
 function editedEntries(original, songs) {
+  // Preserve identical references and their custom data, but never restore a
+  // version discarded by the user in the conflict dialog.
+  const chosen = new Map(songs.map((song) => [song.id, song.hash?.toLowerCase()]));
+  const owners = new Map(songs.filter((s) => s.hash).map((s) => [s.hash.toLowerCase(), s.id]));
+  const discarded = new Set();
+  original.songs.forEach((song, i) => {
+    const hash = song.hash?.toLowerCase();
+    if (hash && ((chosen.get(song.id) && chosen.get(song.id) !== hash) ||
+        (owners.has(hash) && owners.get(hash) !== song.id)))
+      discarded.add(original.sourceIndexes[i]);
+  });
   const visible = newPlaylistSongs([], original.songs);
   if (
+    !discarded.size &&
     visible.length === songs.length &&
     visible.every(
       (song, i) => song.id === songs[i].id && song.hash === songs[i].hash,
@@ -303,6 +308,7 @@ function editedEntries(original, songs) {
   for (const [i, song] of original.songs.entries()) {
     const index = original.sourceIndexes[i];
     hidden.delete(index);
+    if (discarded.has(index)) continue;
     const hash = song.hash?.toLowerCase();
     const group = byId.get(song.id) || byHash.get(hash) || [];
     group.push(original.entries[index]);

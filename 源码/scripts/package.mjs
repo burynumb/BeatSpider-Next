@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
+import manifest from "../package.json" with { type: "json" };
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = path.resolve(source, "..");
 const outputs = await packager({
@@ -18,7 +19,7 @@ const outputs = await packager({
   overwrite: true,
   asar: true,
   prune: true,
-  appVersion: "4.2.0",
+  appVersion: manifest.version,
   appCopyright: "BeatSpider original by WGzeyu; Next UI contributors",
   win32metadata: {
     CompanyName: "BeatSpider Next",
@@ -27,6 +28,7 @@ const outputs = await packager({
   },
   ignore: [
     /^\/build(?:\/|$)/,
+    /^\/dist(?:\/|$)/,
     /^\/test(?:\/|$)/,
     /^\/scripts(?:\/|$)/,
     /^\/开发数据(?:\/|$)/,

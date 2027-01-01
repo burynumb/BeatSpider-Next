@@ -50,7 +50,7 @@ async function pick(args = {}) {
       args.kind === "zip" ? "歌曲" : app.isPackaged ? "用户数据" : "开发数据",
       args.kind === "config"
         ? "筛选方案"
-        : args.kind === "cache"
+        : ["cache", "snapshot"].includes(args.kind)
           ? "缓存"
           : args.kind === "zip"
             ? "导出曲包"
@@ -70,30 +70,33 @@ async function pick(args = {}) {
           folder,
           args.kind === "config"
             ? "我的筛选配置.brset"
+            : args.kind === "snapshot" ? "歌曲元数据.bssnap"
             : args.kind === "cache"
               ? "歌曲数据缓存.json"
               : args.kind === "zip"
                 ? "我的曲包.zip"
-                : playlistName + ".bplist",
+                : playlistName + (args.kind === "hashes" ? ".txt" : ".bplist"),
         ),
       filters: [
         {
           name:
             args.kind === "config"
               ? "筛选配置"
+              : args.kind === "snapshot" ? "BeatSpider 快照"
               : args.kind === "cache"
                 ? "数据缓存"
                 : args.kind === "zip"
                   ? "ZIP 曲包"
-                  : "Beat Saber 歌单",
+                  : args.kind === "hashes" ? "Hash 清单" : "Beat Saber 歌单",
           extensions: [
             args.kind === "config"
               ? "brset"
+              : args.kind === "snapshot" ? "bssnap"
               : args.kind === "cache"
                 ? "json"
                 : args.kind === "zip"
                   ? "zip"
-                  : "bplist",
+                  : args.kind === "hashes" ? "txt" : "bplist",
           ],
         },
       ],
@@ -124,7 +127,7 @@ async function pick(args = {}) {
                 ? ["bplist", "json"]
                 : args.kind === "config"
                   ? ["brset", "json"]
-                  : ["bplist", "json", "brset"],
+                  : ["bplist", "json", "brset", "bssnap"],
           },
         ],
   });
@@ -141,15 +144,28 @@ async function dispatch(method, args = {}) {
     case "pick":
       return pick(args);
     case "scan":
-      return engine.scan(args.folders ?? args.folder);
+      return engine.summarizeScan(await engine.scan(args.folders ?? args.folder));
+    case "libraryPage":
+      return engine.libraryView.page(args);
+    case "librarySelected":
+      return engine.libraryView.selected(args.ids);
+    case "libraryVersions":
+      return engine.libraryView.versions(args.refs);
+    case "localCover":
+      return engine.localCover(args.id, args.hash);
+    case "maintainSnapshot":
+      return engine.maintainSnapshot(args);
+    case "cancelSnapshot":
+      engine.snapshotController?.abort();
+      return true;
     case "previewSong":
       return engine.previewSong(args);
     case "prepareViewer":
       return viewer.prepare(engine.previewSource(args));
     case "releaseViewer":
       return viewer.release(args.token);
-    case "deleteLibrarySongs":
-      return engine.deleteLibrarySongs(
+    case "deleteLibrarySongs": {
+      const result = await engine.deleteLibrarySongs(
         args.selections,
         (file) => shell.trashItem(file),
         async ({ targets, count }) => {
@@ -172,6 +188,9 @@ async function dispatch(method, args = {}) {
           return choice.response === 1;
         },
       );
+      if (result?.library) result.library = engine.summarizeScan(result.library);
+      return result;
+    }
     case "revealSong": {
       const known = engine.library.some((song) =>
         song.localSources?.some((source) => source.path === args.path),
@@ -223,6 +242,7 @@ async function dispatch(method, args = {}) {
       return engine.deletePlaylist(args, (file) => shell.trashItem(file));
     }
     case "exportPlaylist":
+      if (args.format) return engine.exportReviewed(args);
       return engine.trackPlaylistWrite(
         await engine.exportPlaylist(args.ids, args.file, args.details),
       );
@@ -231,7 +251,18 @@ async function dispatch(method, args = {}) {
     case "configSave":
       return engine.saveConfig(args.config, args.file);
     case "cacheExport":
-      return engine.exportCache(args.file);
+      return engine.exportCache(args.file, { share: !!args.share });
+    case "sample":
+      return engine.sample(args.input, args.mapping);
+    case "completeReferences":
+      return engine.completeReferences(args.songs);
+    case "cacheInspect":
+      return engine.inspectCache(args.input, args.mapping);
+    case "cacheConfirm":
+      return engine.confirmCache(args.token);
+    case "cacheDiscard":
+      engine.pendingCache = null;
+      return true;
     case "enrich":
       return engine.enrich(args.ids);
     case "unpack":

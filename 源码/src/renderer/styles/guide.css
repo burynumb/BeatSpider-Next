@@ -1,0 +1,123 @@
+.guide-welcome {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 18px;
+  padding: 14px 20px;
+  border: 1px solid #c0e4d7;
+  border-radius: 14px;
+  background: linear-gradient(105deg, #e1f5eb, #f5fbf7);
+  color: #195548;
+}
+#page-discover[data-current-step="2"] .guide-welcome,
+.guide-welcome:not(.hidden) + .hero { display: none; }
+.guide-welcome strong { font-size: 16px; }
+.guide-welcome p { color: #41665d; font-size: 13px; }
+.guide-symbol {
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px;
+  color: #087961;
+}
+.guide-welcome .primary { margin-left: auto; }
+.guide-welcome button { flex-shrink: 0; }
+.guide-target { outline: 3px solid #13957e !important; outline-offset: 5px; }
+body:has(.guide-target) .toast:not(.error) {
+  pointer-events: none;
+  top: 12px;
+  bottom: auto;
+}
+.guide-release-note {
+  margin-bottom: 12px;
+  padding: 9px 13px;
+  border: 1px solid #efe3bd;
+  border-radius: 9px;
+  background: #fff9eb;
+  color: #68521d;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.guide-release-note strong { margin-inline-end: 8px; }
+.guide-release-note p { display: inline; margin: 0; }
+.guide-index { margin-bottom: 30px; }
+.guide-index .section-heading, .guide-index .section-heading h2 { margin: 0; }
+#guideTopics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+  margin-top: 16px;
+  align-items: start;
+}
+#guideTopics details { border-top: 1px solid #e2eae6; padding: 12px 3px; }
+#guideTopics summary, .snapshot-help summary {
+  color: #186654;
+  font-weight: 600;
+  cursor: pointer;
+}
+#guideTopics p, .snapshot-help p { line-height: 1.8; margin-top: 7px; }
+#guideTopics button { margin-top: 8px; padding-left: 0; }
+.snapshot-help { margin: 10px 0; font-size: 13px; }
+#practiceDialog {
+  max-width: 640px;
+  max-height: 92vh;
+  padding: 23px 28px;
+  color: #213735;
+}
+#practiceDialog :is(header, footer), .practice-rules,
+.practice-rules label, #practiceDialog td label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#practiceDialog header {
+  justify-content: space-between;
+  color: #087961;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+#exitPractice { color: #576e68; }
+#practiceTitle { font-size: 22px; outline: none; margin-bottom: 4px; }
+#practiceBody { margin: 18px 0; }
+.practice-rules {
+  gap: 16px;
+  background: #f0f8f5;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+}
+.practice-rules > span { color: #5d716c; }
+#practiceLimit { width: auto; margin: 0; padding: 6px 8px; }
+#practiceDialog table { border-collapse: collapse; width: 100%; }
+#practiceDialog th, #practiceDialog td {
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e6ece9;
+  font-weight: 400;
+}
+#practiceDialog th { font-size: 13px; color: #60756e; }
+#practiceDialog td label { cursor: pointer; }
+#practiceDialog .practice-pass { color: #08715c; font-weight: 600; }
+#practiceTip {
+  padding: 11px 14px;
+  border-left: 3px solid #368e75;
+  background: #eaf7f2;
+  color: #255e4c;
+  border-radius: 0 8px 8px 0;
+}
+#practiceMeaning { margin: 8px 0 15px; }
+.practice-preview {
+  padding: 13px 16px;
+  border: 1px solid #dce7e2;
+  border-radius: 10px;
+}
+#practiceContent {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+  line-height: 2;
+}
+#practiceDialog footer { margin-top: 22px; }
+@media (max-width: 1150px), (max-height: 800px) {
+  .guide-welcome { gap: 12px; padding: 10px 14px; margin-bottom: 12px; }
+  .guide-symbol { display: none; }
+}

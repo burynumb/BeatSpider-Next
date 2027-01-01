@@ -1,0 +1,72 @@
+{
+  "version": 5,
+  "source": "cache",
+  "input": "",
+  "maxResults": 40,
+  "rule": {
+    "name": "练习包",
+    "all": [
+      {
+        "field": "score",
+        "op": "gte",
+        "value": 80
+      },
+      {
+        "any": [
+          {
+            "name": "动漫入门",
+            "all": [
+              {
+                "field": "tags",
+                "op": "contains",
+                "value": "anime"
+              },
+              {
+                "someDifficulty": {
+                  "all": [
+                    {
+                      "field": "characteristic",
+                      "op": "eq",
+                      "value": "Standard"
+                    },
+                    {
+                      "field": "nps",
+                      "op": "lte",
+                      "value": 4
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "技术挑战",
+            "all": [
+              {
+                "field": "tags",
+                "op": "contains",
+                "value": "tech"
+              },
+              {
+                "someDifficulty": {
+                  "all": [
+                    {
+                      "field": "characteristic",
+                      "op": "eq",
+                      "value": "Standard"
+                    },
+                    {
+                      "field": "nps",
+                      "op": "gte",
+                      "value": 6
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

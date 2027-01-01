@@ -1,0 +1,60 @@
+.playlist-review[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 24px;
+}
+.playlist-review .review-body {
+  display: grid;
+  gap: 10px;
+  padding: 5px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.playlist-review [hidden] {
+  display: none;
+}
+.playlist-review fieldset,
+.playlist-review details {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #dce5e1;
+  border-radius: 9px;
+}
+.playlist-review details + details {
+  margin-top: 6px;
+}
+.playlist-review summary,
+.playlist-review legend {
+  color: #087961;
+  font-weight: 600;
+}
+.playlist-review summary,
+.playlist-review label {
+  cursor: pointer;
+}
+.playlist-review ol {
+  max-height: 26vh;
+  overflow: auto;
+  padding: 0 6px 0 46px;
+  margin: 8px 0 0;
+}
+.playlist-review li,
+.playlist-review fieldset label {
+  padding: 6px 0;
+  border-top: 1px solid #edf1e9;
+}
+.playlist-review input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: #138f79;
+}
+.playlist-review .button-group {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.playlist-review .review-warning {
+  color: #8f5b14;
+}

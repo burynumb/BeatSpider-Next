@@ -2,11 +2,23 @@
 
 面向 Beat Saber 玩家的中文 Windows 歌曲助手。在“发现歌曲”中同时选择来源和筛选条件，再预览并下载喜欢的自定义谱面。
 
+**v4.3.0 为预发行版，部分新增功能仍不稳定。** 升级前请备份用户数据、歌单和歌曲库。需要稳定版本时，可以继续使用 [v4.2.0](https://github.com/burynumb/BeatSpider-Next/releases/tag/v4.2.0)。
+
 ## 下载与使用
 
-从 [Releases](https://github.com/burynumb/BeatSpider-Next/releases) 下载文件名以 `Windows-x64.zip` 结尾的便携版，完整解压到可写目录，双击 **`启动新版.exe`**。日常运行无需安装 Node.js，也无需下载源码。
+在 [v4.3.0 发布页](https://github.com/burynumb/BeatSpider-Next/releases/tag/v4.3.0) 下载所需文件。
+
+- [Windows x64 便携版](https://github.com/burynumb/BeatSpider-Next/releases/download/v4.3.0/BeatSpider-Next-v4.3.0-Windows-x64.zip) 含兼容工具、使用说明和示例。完整解压到可写目录后，双击 **`启动新版.exe`**。日常运行无需安装 Node.js，也无需下载源码。
+- [独立离线网页 BeatSpider.html](https://github.com/burynumb/BeatSpider-Next/releases/download/v4.3.0/BeatSpider.html) 下载后在浏览器中打开，可用本地数据筛选曲目并导出歌单。
+- [SHA256SUMS.txt](https://github.com/burynumb/BeatSpider-Next/releases/download/v4.3.0/SHA256SUMS.txt) 提供下载文件的校验值。
 
 **找不到启动器？** GitHub 的 `Source code (zip)`、`Code → Download ZIP` 和 Git 克隆得到的都是源码，不含 `启动新版.exe` 和 `程序/`。可以下载上面的便携版，或按[开发和打包](#开发和打包)中的步骤从源码启动。
+
+### 第一次使用
+
+点首页的 **开始练习**，用 4 首示例体验筛选、选歌和预览导出。想试一次实际保存，可以按[使用说明](使用说明.md)导入便携包里的示例文件。右上角的“使用指南”能带你找到具体按钮。
+
+本版新增组合条件与字段映射、查找续查、歌单版本比较、Hash 文本导出和分块快照。点左下角“部分功能不稳定”查看使用提醒。处理自己的歌单时，建议先另存副本，再核对曲目顺序和版本。
 
 ### 便携版需要哪些文件
 
@@ -33,6 +45,10 @@
 
 详细操作见 [使用说明](使用说明.md)，支持范围与外部服务依赖见 [功能对照](文档/功能对照.md)。
 
+## 开发参考
+
+v4.3.0 的验证范围与已知限制见 [v4.3.0 验收记录](文档/v4.3.0验收记录.md)。规划见 [项目路线图](文档/项目路线图.md) 和 [新增功能与验收](文档/新增功能与验收.md)，批处理参数见 [命令行说明](源码/CLI.md)。
+
 ## 项目结构
 
 | 路径 | 内容 |
@@ -40,6 +56,7 @@
 | `源码/src/desktop/` | Windows 启动器、Electron 主进程及文件对话框 |
 | `源码/src/core/` | 歌曲检索、筛选、下载、ZIP 和歌单处理 |
 | `源码/src/renderer/` | 中文界面、样式、资源及交互模块 |
+| `源码/src/web/` | 独立离线网页和后台筛选任务 |
 | `源码/test/` | Node.js 后台回归测试 |
 | `源码/scripts/` | 检查、打包及原版兼容工具准备脚本 |
 | `文档/` | 功能说明、目录整理与验证记录 |
@@ -57,7 +74,7 @@ npm run viewer
 npm start
 ```
 
-后续可在 `源码/` 下直接执行 `npm start`。开发版使用 `开发数据/`，与便携版的 `用户数据/` 分开。两者默认下载目录都是 `歌曲/下载/`。可用 `npm test` 运行测试，用 `npm run check` 检查语法。
+后续可在 `源码/` 下直接执行 `npm start`。可用 `npm test` 运行测试，用 `npm run check` 检查语法。
 
 ### 构建 Windows x64 便携版
 

@@ -13,6 +13,7 @@
 node_modules/
 build/
 test-output/
+/源码/dist/
 .env
 .env.*
 *.log

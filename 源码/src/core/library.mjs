@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import AdmZip from "adm-zip";
+import { fileStamp, openLibraryIndex } from "./library-index.mjs";
 
 export const exists = async (p) =>
   !!p &&
@@ -87,10 +88,10 @@ function checkFileSize(size, limit) {
     );
 }
 
-async function openSongFiles(location, stat, preview = false) {
+async function openSongFiles(location, stat, preview = false, tracked) {
   if (stat.isFile()) {
     if (stat.size > 200 * 1024 * 1024) throw new Error("歌曲 ZIP 超过 200 MiB");
-    // Scans validate the entire ZIP. Preview checks its paths and sizes, then
+    // Lazy scans and previews check paths and sizes, then
     // getData verifies the CRC of each requested entry without inflating others.
     const zip = preview
       ? openSongZip(await fs.readFile(location))
@@ -140,7 +141,15 @@ async function openSongFiles(location, stat, preview = false) {
     const rel = path.relative(location, target);
     if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel))
       throw new Error("歌曲文件路径超出目录");
-    const s = await fs.lstat(target);
+    let s;
+    try {
+      s = await fs.lstat(target, { bigint: !!tracked });
+      if (tracked) tracked.set(rel, fileStamp(s));
+    } catch (error) {
+      // An optional v4 lightshow or cover may appear after the initial scan.
+      if (tracked) tracked.set(rel, error.code === "ENOENT" ? null : "");
+      throw error;
+    }
     const realRel = path.relative(actualRoot, await fs.realpath(target));
     if (
       !s.isFile() ||
@@ -150,7 +159,9 @@ async function openSongFiles(location, stat, preview = false) {
     )
       throw new Error("不支持链接或目录外文件");
     checkFileSize(s.size, limit);
-    return fs.readFile(target);
+    const bytes = await fs.readFile(target);
+    checkFileSize(bytes.length, limit);
+    return bytes;
   };
   return { read, multiSong: false, names, infoBytes: await read(actual) };
 }
@@ -358,9 +369,28 @@ export async function readSongPreview(
   }
 }
 
+async function coverData(read, info) {
+  const name = previewFile(
+    info._coverImageFilename || info.coverImageFilename || "cover.jpg",
+  );
+  const bytes = await read(name, 3 * 1024 * 1024 - 1);
+  if (!bytes.length) return "";
+  const type = /\.png$/i.test(name) ? "png" : "jpeg";
+  return `data:image/${type};base64,` + bytes.toString("base64");
+}
+
+export async function readCover(location) {
+  try {
+    const { read, infoBytes } = await openPreviewFiles(location);
+    return await coverData(read, parseJSON(infoBytes));
+  } catch {
+    return "";
+  }
+}
+
 export async function readSong(
   location,
-  { zipCache, identityOnly = false } = {},
+  { zipCache, identityOnly = false, lazyCovers = false, tracked } = {},
 ) {
   const stat = await fs.stat(location);
   const zip = stat.isFile();
@@ -369,12 +399,16 @@ export async function readSong(
   const cached = zip && identityOnly && zipCache?.get(pathKey(location));
   if (
     cached &&
+    cached.dev === stat.dev &&
+    cached.ino === stat.ino &&
     cached.size === stat.size &&
     cached.modified === stat.mtimeMs &&
     cached.changed === stat.ctimeMs
   )
     return cached.identity;
-  const { read, multiSong, infoBytes } = await openSongFiles(location, stat);
+  const { read, multiSong, infoBytes } = await openSongFiles(
+    location, stat, lazyCovers, tracked,
+  );
   const info = parseJSON(infoBytes),
     hash = createHash("sha1").update(infoBytes),
     diffs = [];
@@ -449,8 +483,12 @@ export async function readSong(
       localFingerprint,
       multiSong,
     };
-    if (zip && zipCache)
+    // Lazy reads do not validate every ZIP entry. Never promote them to
+    // the checked identity cache used for copying or recycling.
+    if (zip && zipCache && !lazyCovers)
       zipCache.set(pathKey(location), {
+        dev: stat.dev,
+        ino: stat.ino,
         size: stat.size,
         modified: stat.mtimeMs,
         changed: stat.ctimeMs,
@@ -458,16 +496,7 @@ export async function readSong(
       });
     if (identityOnly) return identity;
   }
-  let cover = "";
-  try {
-    const coverBytes = await read(
-      info._coverImageFilename || info.coverImageFilename || "cover.jpg",
-    );
-    if (coverBytes.length < 3 * 1024 * 1024)
-      cover =
-        `data:image/${/\.png$/i.test(info._coverImageFilename || info.coverImageFilename || "") ? "png" : "jpeg"};base64,` +
-        coverBytes.toString("base64");
-  } catch {}
+  const cover = lazyCovers ? "" : await coverData(read, info).catch(() => "");
   return {
     id,
     name: info._songName || info.song?.title || path.basename(location),
@@ -503,19 +532,23 @@ export async function scanLibrary(
   onProgress = () => {},
   read = readSong,
 ) {
-  if (!(await exists(folder)))
-    throw new Error("歌曲目录不存在，请重新选择文件夹");
   const songs = [],
     errors = [];
   let examined = 0;
   const walk = async (dir, depth) => {
-    if (depth > 6) return;
+    if (depth > 6) {
+      errors.push({ path: dir, code: "DEPTH_LIMIT", error: "超过扫描深度 6 层，未覆盖此目录" });
+      return;
+    }
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
     } catch (error) {
-      if (!depth) throw error;
-      errors.push({ path: dir, error: error.message });
+      const offline = ["ENOENT", "ENODEV", "ENXIO", "EIO"].includes(error.code);
+      const code = offline ? "OFFLINE" : "UNREADABLE";
+      const message = offline ? "歌曲目录不存在或暂时离线" : "目录未覆盖：" + error.message;
+      if (!depth) throw Object.assign(new Error(message), { code });
+      errors.push({ path: dir, code, error: message });
       return;
     }
     if (
@@ -528,9 +561,23 @@ export async function scanLibrary(
       }
       return;
     }
-    for (const entry of entries) {
-      if (++examined > 25000)
-        throw new Error("目录内容过多，请选择更具体的歌曲目录");
+    for (const [i, entry] of entries.entries()) {
+      if (++examined > 25000) {
+        errors.push({
+          path: dir,
+          code: "ENTRY_LIMIT",
+          error: "扫描达到 25000 项上限，此目录未完整覆盖，请选择更具体的歌曲目录",
+        });
+        for (const skipped of entries.slice(i)) {
+          if (skipped.isDirectory() && !skipped.isSymbolicLink())
+            errors.push({
+              path: path.join(dir, skipped.name),
+              code: "UNCOVERED",
+              error: "达到扫描数量上限，未覆盖此目录",
+            });
+        }
+        break;
+      }
       if (entry.isSymbolicLink() || /^\.extract-[a-z0-9]{6}$/i.test(entry.name))
         continue;
       const p = path.join(dir, entry.name);
@@ -614,13 +661,28 @@ function groupCopies(copies) {
   });
 }
 
-export async function scanLibraries(input, onProgress = () => {}, zipCache) {
+export async function scanLibraries(
+  input,
+  onProgress = () => {},
+  zipCache,
+  { indexFile, lazyCovers = false } = {},
+) {
   const folders = libraryFolders(input);
+  const index = await openLibraryIndex(indexFile, lazyCovers);
   const copies = new Map(),
     errors = [],
     directories = [];
-  const read = async (location) =>
-    copies.get(pathKey(location))?.map || readSong(location, { zipCache });
+  const read = async (location) => {
+    const existing = copies.get(pathKey(location));
+    if (existing) return existing.map;
+    const stamp =
+      indexFile && fileStamp(await fs.lstat(location, { bigint: true }));
+    return index.read(location, stamp, (files) =>
+      readSong(location, {
+        zipCache, lazyCovers, tracked: indexFile ? files : undefined,
+      }),
+    );
+  };
   for (const folder of folders) {
     const directory = { folder, count: 0, errors: 0 };
     directories.push(directory);
@@ -640,11 +702,20 @@ export async function scanLibraries(input, onProgress = () => {}, zipCache) {
       }
     } catch (e) {
       directory.error = e.message;
-      errors.push({ path: folder, error: e.message });
+      directory.code = e.code;
+      errors.push({ path: folder, code: e.code, error: e.message });
     }
   }
+  try {
+    const offline = errors
+      .filter((e) => e.code === "OFFLINE" || e.code === "UNREADABLE")
+      .map((e) => e.path);
+    await index.save(offline);
+  } catch (e) {
+    errors.push({ path: indexFile, code: "INDEX_WRITE", error: "索引写入失败：" + e.message });
+  }
   const songs = groupCopies(copies.values());
-  return { songs, directories, errors, duplicates: copies.size - songs.length };
+  return { songs, directories, errors, duplicates: copies.size - songs.length, stats: index.stats };
 }
 // Recycling a directory also moves its contents. Don't take unrelated files,
 // nested songs, links, or playlist files along with a selected song.
